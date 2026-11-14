@@ -37,7 +37,7 @@ function Index() {
           className="pointer-events-none absolute -right-20 -top-20 size-72 rounded-full bg-primary/10 blur-3xl"
           aria-hidden="true"
         />
-        <p className="text-eyebrow text-primary">Agency Workspace</p>
+        <p className="eyebrow text-primary">Agency Workspace</p>
         <h1 className="mt-3 max-w-2xl text-4xl font-semibold leading-tight md:text-5xl">
           Welcome to <span className="italic text-primary">Digital Aarambh</span>.
         </h1>
@@ -48,7 +48,7 @@ function Index() {
       </section>
 
       <section className="rounded-2xl border bg-card p-6 shadow-card md:p-8">
-        <p className="text-eyebrow text-muted-foreground">Brand palette</p>
+        <p className="eyebrow text-muted-foreground">Brand palette</p>
         <div className="mt-5 grid grid-cols-2 gap-4 md:grid-cols-4">
           {palette.map((c) => (
             <div key={c.name} className="overflow-hidden rounded-xl border">
@@ -63,7 +63,7 @@ function Index() {
 
       <section className="grid gap-6 md:grid-cols-2">
         <div className="rounded-2xl border bg-card p-6 shadow-card md:p-8">
-          <p className="text-eyebrow text-muted-foreground">Typography</p>
+          <p className="eyebrow text-muted-foreground">Typography</p>
           <p className="mt-4 font-display text-3xl font-semibold">Fraunces Display</p>
           <p className="mt-2 text-sm text-muted-foreground">Headings &amp; editorial moments</p>
           <p className="mt-6 text-xl font-semibold">Manrope Interface</p>
@@ -72,7 +72,7 @@ function Index() {
           </p>
         </div>
         <div className="rounded-2xl border bg-card p-6 shadow-card md:p-8">
-          <p className="text-eyebrow text-muted-foreground">Actions</p>
+          <p className="eyebrow text-muted-foreground">Actions</p>
           <div className="mt-5 flex flex-wrap gap-3">
             <Button>Primary</Button>
             <Button variant="premium">Premium</Button>

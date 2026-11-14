@@ -23,7 +23,7 @@ export function AppSidebar() {
 
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader className="px-3 py-4">
+      <SidebarHeader className="px-3 py-4 group-data-[collapsible=icon]:px-2">
         <Link to="/" className="flex items-center gap-3 overflow-hidden">
           <BrandMark />
           <div className="flex min-w-0 flex-col leading-tight group-data-[collapsible=icon]:hidden">
@@ -37,7 +37,7 @@ export function AppSidebar() {
 
       <SidebarContent className="px-1">
         <SidebarGroup>
-          <SidebarGroupLabel className="text-eyebrow text-sidebar-muted">Workspace</SidebarGroupLabel>
+          <SidebarGroupLabel className="eyebrow text-sidebar-muted">Workspace</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {mainNav.map((item) => {
@@ -63,7 +63,7 @@ export function AppSidebar() {
         </SidebarGroup>
 
         <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-          <SidebarGroupLabel className="text-eyebrow text-sidebar-muted">Modules</SidebarGroupLabel>
+          <SidebarGroupLabel className="eyebrow text-sidebar-muted">Modules</SidebarGroupLabel>
           <SidebarGroupContent>
             <p className="rounded-md border border-dashed border-sidebar-border px-3 py-3 text-xs leading-relaxed text-sidebar-muted">
               Modules will appear here as they're added.
@@ -72,7 +72,7 @@ export function AppSidebar() {
         </SidebarGroup>
       </SidebarContent>
 
-      <SidebarFooter className="px-3 pb-4">
+      <SidebarFooter className="px-3 pb-4 group-data-[collapsible=icon]:px-2 group-data-[collapsible=icon]:items-center">
         <div className="flex items-center gap-2 text-xs text-sidebar-muted">
           <Sparkles className="size-4 shrink-0 text-sidebar-primary" />
           <span className="truncate group-data-[collapsible=icon]:hidden">Internal workspace</span>
