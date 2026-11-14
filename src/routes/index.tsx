@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowRight } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
@@ -46,14 +45,6 @@ function Index() {
           Your team's home for running the agency. The workspace is ready — modules will be added
           here one by one.
         </p>
-        <div className="mt-8 flex flex-wrap gap-3">
-          <Button variant="premium" size="lg">
-            Getting started <ArrowRight />
-          </Button>
-          <Button variant="soft" size="lg">
-            View design system
-          </Button>
-        </div>
       </section>
 
       <section className="rounded-2xl border bg-card p-6 shadow-card md:p-8">
