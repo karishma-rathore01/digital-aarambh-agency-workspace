@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- The app shell (sidebar + top bar) wraps `<Outlet />` in `src/routes/__root.tsx` via `src/components/layout/app-shell.tsx`; every page renders inside it, so pages never add their own nav.
+- Sidebar nav items live in `src/components/layout/app-sidebar.tsx`; add a route file in the same change as each new item so links never point at missing pages.
+- All colours, gradients and shadows are tokens in `src/styles.css`; components use semantic classes and button variants (e.g. `premium`, `soft`), never raw colour values.
