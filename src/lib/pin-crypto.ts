@@ -60,14 +60,14 @@ export async function hashPin(pin: string, pepper: string): Promise<string> {
 export async function verifyPinHash(pin: string, stored: string, pepper: string): Promise<boolean> {
   if (!isValidPin(pin)) return false;
   assertPepper(pepper);
-  const parts = stored.split("$");
-  if (parts.length !== 4 || parts[0] !== "pbkdf2-sha256") return false;
-  const iterations = Number(parts[1]);
+  const [scheme, iterText, saltText, hashText, ...rest] = stored.split("$");
+  if (scheme !== "pbkdf2-sha256" || !iterText || !saltText || !hashText || rest.length) return false;
+  const iterations = Number(iterText);
   if (!Number.isInteger(iterations) || iterations < 1 || iterations > ITERATIONS) return false;
-  const expected = fromB64(parts[3]);
-  const actual = await derive(pin, pepper, fromB64(parts[2]), iterations);
+  const expected = fromB64(hashText);
+  const actual = await derive(pin, pepper, fromB64(saltText), iterations);
   if (actual.length !== expected.length) return false;
   let diff = 0;
-  for (let i = 0; i < actual.length; i++) diff |= actual[i] ^ expected[i];
+  for (let i = 0; i < actual.length; i++) diff |= (actual[i] ?? 0) ^ (expected[i] ?? 0);
   return diff === 0;
 }
