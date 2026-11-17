@@ -14,6 +14,51 @@ export type Database = {
   }
   public: {
     Tables: {
+      clients: {
+        Row: {
+          business_name: string
+          category: string
+          contact_name: string | null
+          created_at: string
+          email: string | null
+          id: string
+          instagram_url: string | null
+          joined_on: string | null
+          location: string | null
+          phone: string | null
+          status: string
+          website_url: string | null
+        }
+        Insert: {
+          business_name: string
+          category?: string
+          contact_name?: string | null
+          created_at?: string
+          email?: string | null
+          id?: string
+          instagram_url?: string | null
+          joined_on?: string | null
+          location?: string | null
+          phone?: string | null
+          status?: string
+          website_url?: string | null
+        }
+        Update: {
+          business_name?: string
+          category?: string
+          contact_name?: string | null
+          created_at?: string
+          email?: string | null
+          id?: string
+          instagram_url?: string | null
+          joined_on?: string | null
+          location?: string | null
+          phone?: string | null
+          status?: string
+          website_url?: string | null
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           created_at: string
@@ -65,6 +110,35 @@ export type Database = {
     }
     Functions: {
       bootstrap_founder: { Args: { _email: string }; Returns: string }
+      founder_pin_claim_attempt: {
+        Args: { _user_id: string }
+        Returns: {
+          attempts_left: number
+          locked_until_at: string
+          result: string
+          stored_hash: string
+        }[]
+      }
+      founder_pin_create: {
+        Args: { _pin_hash: string; _session_id: string; _user_id: string }
+        Returns: boolean
+      }
+      founder_pin_mark_verified: {
+        Args: { _session_id: string; _user_id: string }
+        Returns: undefined
+      }
+      founder_pin_status: {
+        Args: { _session_id: string; _user_id: string }
+        Returns: {
+          has_pin: boolean
+          locked_until_at: string
+          verified: boolean
+        }[]
+      }
+      founder_pin_touch: {
+        Args: { _session_id: string; _user_id: string }
+        Returns: boolean
+      }
       is_founder: { Args: never; Returns: boolean }
     }
     Enums: {
