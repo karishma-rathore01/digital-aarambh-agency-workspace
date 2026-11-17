@@ -127,6 +127,10 @@ export type Database = {
         Args: { _session_id: string; _user_id: string }
         Returns: undefined
       }
+      founder_pin_session_active: {
+        Args: { _session_id: string; _user_id: string }
+        Returns: boolean
+      }
       founder_pin_status: {
         Args: { _session_id: string; _user_id: string }
         Returns: {
