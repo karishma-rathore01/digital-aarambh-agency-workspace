@@ -1,3 +1,6 @@
+import { moduleMeta } from "@/components/workspace/module-meta";
+import { useWorkspaceRole } from "@/components/workspace/workspace-role";
+import { isShared, modules } from "@/lib/workspace-mvp";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { LayoutDashboard, Sparkles } from "lucide-react";
 
@@ -19,6 +22,7 @@ import { BrandMark } from "./brand-mark";
 const mainNav = [{ title: "Overview", url: "/", icon: LayoutDashboard }] as const;
 
 export function AppSidebar() {
+  const role = useWorkspaceRole();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   return (
@@ -62,12 +66,30 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+        <SidebarGroup>
           <SidebarGroupLabel className="eyebrow text-sidebar-muted">Modules</SidebarGroupLabel>
           <SidebarGroupContent>
-            <p className="rounded-md border border-dashed border-sidebar-border px-3 py-3 text-xs leading-relaxed text-sidebar-muted">
-              Modules will appear here as they're added.
-            </p>
+            <SidebarMenu>
+              {modules
+                .filter((module) => role === "founder" || isShared(module))
+                .map((module) => {
+                  const { label, icon: Icon } = moduleMeta[module];
+                  return (
+                    <SidebarMenuItem key={module}>
+                      <SidebarMenuButton
+                        asChild
+                        tooltip={label}
+                        isActive={pathname === `/ops/${module}`}
+                      >
+                        <Link to="/ops/$module" params={{ module }}>
+                          <Icon />
+                          <span>{label}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                })}
+            </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>

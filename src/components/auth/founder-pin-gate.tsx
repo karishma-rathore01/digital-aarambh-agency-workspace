@@ -1,3 +1,4 @@
+import { WorkspaceRole } from "@/components/workspace/workspace-role";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { format } from "date-fns";
@@ -69,7 +70,7 @@ export function FounderPinGate({ children }: { children: ReactNode }) {
     return data.hasPin ? <EnterPin lockedUntil={data.lockedUntil} /> : <SetPin />;
   }
 
-  return <>{children}</>;
+  return <WorkspaceRole.Provider value={data.role}>{children}</WorkspaceRole.Provider>;
 }
 
 function useActivityHeartbeat(enabled: boolean, onExpired: () => void) {
@@ -152,7 +153,9 @@ function SignOutLink() {
 }
 
 function errorText(err: unknown) {
-  return err instanceof Error && err.message ? err.message : "Something went wrong. Please try again.";
+  return err instanceof Error && err.message
+    ? err.message
+    : "Something went wrong. Please try again.";
 }
 
 function SetPin() {
@@ -182,7 +185,10 @@ function SetPin() {
   }
 
   return (
-    <AuthCard title="Set your Founder PIN" subtitle="Choose a 4-digit PIN. You'll enter it each time you sign in.">
+    <AuthCard
+      title="Set your Founder PIN"
+      subtitle="Choose a 4-digit PIN. You'll enter it each time you sign in."
+    >
       <form onSubmit={onSubmit} className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="pin">PIN</Label>
@@ -235,7 +241,9 @@ function EnterPin({ lockedUntil: initialLock }: { lockedUntil: string | null }) 
         setLockedUntil(res.lockedUntil);
         setNow(Date.now());
       } else {
-        setError(`Incorrect PIN. ${res.attemptsLeft} ${res.attemptsLeft === 1 ? "attempt" : "attempts"} left.`);
+        setError(
+          `Incorrect PIN. ${res.attemptsLeft} ${res.attemptsLeft === 1 ? "attempt" : "attempts"} left.`,
+        );
       }
     } catch (err) {
       setError(errorText(err));
@@ -270,7 +278,10 @@ function EnterPin({ lockedUntil: initialLock }: { lockedUntil: string | null }) 
 
 function PinUnavailable({ onRetry }: { onRetry: () => void }) {
   return (
-    <AuthCard title="We couldn't check your access" subtitle="The workspace stays locked until this works.">
+    <AuthCard
+      title="We couldn't check your access"
+      subtitle="The workspace stays locked until this works."
+    >
       <Button className="w-full" onClick={onRetry}>
         Try again
       </Button>
