@@ -1,14 +1,23 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { assertFounderPinSession, type PinContext } from "./founder-pin.server";
+import {
+  assertFounderPinSession,
+  loadFounderPinStatus,
+  type PinContext,
+} from "./founder-pin.server";
 import {
   canUpdateStatus,
   isShared,
+  isSchedule,
+  memberCanCreate,
   monthBounds,
+  type Assignment,
   type Choice,
   type CreateItem,
   type Module,
   type UpdateItem,
+  type TeamWork,
+  type UrgentNotice,
   type WorkspaceView,
 } from "./workspace-mvp";
 
@@ -18,6 +27,8 @@ const tables = {
   pipeline: "workspace_leads",
   tasks: "workspace_tasks",
   calendar: "workspace_content",
+  shoots: "workspace_schedule",
+  meetings: "workspace_schedule",
 } as const;
 
 function failed(operation: string): never {
@@ -25,7 +36,7 @@ function failed(operation: string): never {
   throw new Error("Could not complete this request. Check the workspace setup or try again.");
 }
 
-async function roleFor(ctx: PinContext, module: Module) {
+async function roleFor(ctx: PinContext, module: Module | "overview", passive = false) {
   const { data, error } = await ctx.supabase
     .from("user_roles")
     .select("role")
@@ -33,10 +44,18 @@ async function roleFor(ctx: PinContext, module: Module) {
     .maybeSingle();
   if (error) failed("read role");
   if (data?.role === "founder") {
-    await assertFounderPinSession(ctx);
+    if (passive) {
+      // Dashboard polling checks verification without counting as user activity.
+      const pin = await loadFounderPinStatus(ctx);
+      if (pin.role !== "founder" || !pin.verified)
+        throw new Error("Founder PIN verification required.");
+    } else {
+      await assertFounderPinSession(ctx);
+    }
     return "founder" as const;
   }
-  if (data?.role === "member" && isShared(module)) return "member" as const;
+  if (data?.role === "member" && (module === "overview" || isShared(module)))
+    return "member" as const;
   throw new Error("You don't have access to this workspace module.");
 }
 
@@ -63,6 +82,39 @@ async function options() {
   };
 }
 
+async function validateWorkspaceUser(id: string) {
+  const { data, error } = await supabaseAdmin
+    .from("user_roles")
+    .select("user_id")
+    .eq("user_id", id)
+    .maybeSingle();
+  if (error) failed("verify assignee");
+  if (!data) throw new Error("Select a user with a workspace role.");
+}
+
+async function assignedClients(id: string): Promise<Choice[]> {
+  const { data, error } = await db()
+    .from("clients")
+    .select("id,business_name")
+    .eq("assignee_id", id)
+    .neq("status", "archived")
+    .order("business_name");
+  if (error) failed("load assigned clients");
+  return data.map((row) => ({ id: row.id, name: row.business_name }));
+}
+
+async function validateAssignedClient(userId: string, clientId: string) {
+  const { data, error } = await db()
+    .from("clients")
+    .select("id")
+    .eq("id", clientId)
+    .eq("assignee_id", userId)
+    .neq("status", "archived")
+    .maybeSingle();
+  if (error) failed("verify assigned client");
+  if (!data) throw new Error("Choose one of your assigned active clients.");
+}
+
 export async function listItems(
   ctx: PinContext,
   module: Module,
@@ -70,11 +122,13 @@ export async function listItems(
 ): Promise<WorkspaceView> {
   const role = await roleFor(ctx, module);
   const view: WorkspaceView = { role, items: [], clients: [], people: [] };
+  if (module === "team-work") throw new Error("Open Team Work Dashboard from the workspace.");
   if (module === "clients") {
-    const { data, error } = await supabaseAdmin
+    let query = db()
       .from("clients")
-      .select("id,business_name,category,location,status,joined_on")
-      .order("created_at", { ascending: false });
+      .select("id,business_name,category,location,status,joined_on,assignee_id");
+    if (role === "member") query = query.eq("assignee_id", ctx.userId).neq("status", "archived");
+    const { data, error } = await query.order("created_at", { ascending: false });
     if (error) failed("list clients");
     view.items = data.map((row) => ({
       id: row.id,
@@ -82,7 +136,54 @@ export async function listItems(
       detail: [row.category, row.location].filter(Boolean).join(" · "),
       status: row.status,
       date: row.joined_on,
+      assignee_id: row.assignee_id,
     }));
+    if (role === "founder") view.people = (await options()).people;
+    return view;
+  }
+  if (isSchedule(module)) {
+    let query = db()
+      .from("workspace_schedule")
+      .select("id,title,scheduled_on,starts_at,location,notes,status,client_id,assignee_id")
+      .eq("kind", module);
+    if (role === "member") query = query.eq("assignee_id", ctx.userId);
+    const { data, error } = await query
+      .order("scheduled_on", { ascending: false })
+      .order("starts_at");
+    if (error) failed("list schedule");
+    view.items = data.map((row) => ({
+      id: row.id,
+      title: row.title,
+      status: row.status,
+      date: row.scheduled_on,
+      detail: [row.starts_at ? row.starts_at.slice(0, 5) + " IST" : null, row.location, row.notes]
+        .filter(Boolean)
+        .join(" · "),
+      client_id: row.client_id,
+      assignee_id: row.assignee_id,
+    }));
+    if (role === "founder") Object.assign(view, await options());
+    else view.clients = await assignedClients(ctx.userId);
+    return view;
+  }
+  if (module === "attendance") {
+    let query = db().from("workspace_attendance").select("id,member_id,work_date,status,notes");
+    if (role === "member") query = query.eq("member_id", ctx.userId);
+    if (month) {
+      const [start, end] = monthBounds(month);
+      query = query.gte("work_date", start).lt("work_date", end);
+    }
+    const { data, error } = await query.order("work_date", { ascending: false });
+    if (error) failed("list attendance");
+    view.items = data.map((row) => ({
+      id: row.id,
+      title: "Attendance record",
+      date: row.work_date,
+      assignee_id: row.member_id,
+      status: row.status,
+      detail: row.notes,
+    }));
+    if (role === "founder") view.people = (await options()).people;
     return view;
   }
   if (module === "team") {
@@ -103,10 +204,9 @@ export async function listItems(
     return view;
   }
   if (module === "pipeline") {
-    const { data, error } = await db()
-      .from(tables.pipeline)
-      .select("id,title,contact,stage,follow_up")
-      .order("created_at", { ascending: false });
+    let query = db().from(tables.pipeline).select("id,title,contact,stage,follow_up,assignee_id");
+    if (role === "member") query = query.eq("assignee_id", ctx.userId);
+    const { data, error } = await query.order("created_at", { ascending: false });
     if (error) failed("list pipeline");
     view.items = data.map((row) => ({
       id: row.id,
@@ -114,7 +214,9 @@ export async function listItems(
       detail: row.contact,
       status: row.stage,
       date: row.follow_up,
+      assignee_id: row.assignee_id,
     }));
+    if (role === "founder") view.people = (await options()).people;
     return view;
   }
   const isTask = module === "tasks";
@@ -163,12 +265,18 @@ export async function listItems(
       if (clientError) failed("load assigned client names");
       view.clients = clients.map((row): Choice => ({ id: row.id, name: row.business_name }));
     }
+    const owned = await assignedClients(ctx.userId);
+    view.clients = [
+      ...new Map([...view.clients, ...owned].map((entry) => [entry.id, entry])).values(),
+    ];
   }
   return view;
 }
 
-// Called only by createWorkspaceItem after requireFounderPin verifies the session.
-export async function createItem(input: CreateItem) {
+export async function createItem(ctx: PinContext, input: CreateItem) {
+  const role = await roleFor(ctx, input.module);
+  if (role === "member" && !memberCanCreate(input.module))
+    throw new Error("Only a Founder can do this.");
   if (input.module === "team") {
     const { data: profile, error } = await supabaseAdmin
       .from("profiles")
@@ -185,35 +293,92 @@ export async function createItem(input: CreateItem) {
     if (insertError) failed("enable team account");
     return;
   }
-  if (input.module === "clients") {
-    const { error } = await supabaseAdmin.from("clients").insert({
-      business_name: input.business_name,
-      category: input.category,
-      contact_name: input.contact_name ?? null,
-      phone: input.phone ?? null,
-      email: input.email ?? null,
-      location: input.location ?? null,
-      instagram_url: input.instagram_url ?? null,
-      website_url: input.website_url ?? null,
-      joined_on: input.joined_on ?? null,
-    });
-    if (error) failed("create client");
+  if (input.module === "attendance") {
+    await validateWorkspaceUser(input.member_id);
+    const { error } = await db()
+      .from("workspace_attendance")
+      .upsert(
+        {
+          member_id: input.member_id,
+          work_date: input.work_date,
+          status: input.status,
+          notes: input.notes ?? null,
+          recorded_by: ctx.userId,
+          recorded_at: new Date().toISOString(),
+        },
+        { onConflict: "member_id,work_date" },
+      );
+    if (error) failed("save attendance");
     return;
   }
-  if ((input.module === "tasks" || input.module === "calendar") && input.assignee_id) {
-    const { data, error } = await supabaseAdmin
-      .from("user_roles")
-      .select("user_id")
-      .eq("user_id", input.assignee_id)
-      .maybeSingle();
-    if (error) failed("verify assignee");
-    if (!data) throw new Error("Select a user with a workspace role.");
+  const assignee_id = role === "member" ? ctx.userId : (input.assignee_id ?? null);
+  if (role === "founder" && assignee_id) await validateWorkspaceUser(assignee_id);
+  if (role === "member" && "client_id" in input && input.client_id) {
+    await validateAssignedClient(ctx.userId, input.client_id);
   }
   const fields = Object.fromEntries(
-    Object.entries(input).filter(([key, value]) => key !== "module" && value !== undefined),
+    Object.entries(input).filter(
+      ([key, value]) => key !== "module" && key !== "assignee_id" && value !== undefined,
+    ),
   );
-  const { error } = await db().from(tables[input.module]).insert(fields);
+  const { error } = await db()
+    .from(tables[input.module])
+    .insert({
+      ...fields,
+      assignee_id,
+      ...(isSchedule(input.module) ? { kind: input.module } : {}),
+    });
   if (error) failed("create item");
+}
+
+export async function assignItem(ctx: PinContext, input: Assignment) {
+  // Do not use member-readable module access to authorize reassignment.
+  await roleFor(ctx, "team");
+  if (input.assignee_id) await validateWorkspaceUser(input.assignee_id);
+  const { data, error } = await db()
+    .from(tables[input.module])
+    .update({ assignee_id: input.assignee_id })
+    .eq("id", input.id)
+    .select("id")
+    .maybeSingle();
+  if (error) failed("assign item");
+  if (!data) throw new Error("This item is unavailable.");
+}
+
+export async function listUrgentNotices(ctx: PinContext): Promise<UrgentNotice[]> {
+  await roleFor(ctx, "overview", true);
+  const { data, error } = await db()
+    .from("workspace_urgent")
+    .select("id,title,due_on")
+    .eq("status", "active")
+    .order("due_on")
+    .order("created_at", { ascending: false });
+  if (error) failed("read urgent work");
+  return data as UrgentNotice[];
+}
+
+export async function publishUrgentNotice(
+  ctx: PinContext,
+  input: { title: string; due_on?: string | undefined },
+) {
+  await roleFor(ctx, "team");
+  const { error } = await db()
+    .from("workspace_urgent")
+    .insert({ title: input.title, due_on: input.due_on ?? null });
+  if (error) failed("publish urgent work");
+}
+
+export async function resolveUrgentNotice(ctx: PinContext, id: string) {
+  await roleFor(ctx, "team");
+  const { error } = await db().from("workspace_urgent").update({ status: "resolved" }).eq("id", id);
+  if (error) failed("resolve urgent work");
+}
+
+export async function listTeamWork(ctx: PinContext): Promise<TeamWork[]> {
+  await roleFor(ctx, "team-work", true);
+  const { data, error } = await db().rpc("workspace_team_work");
+  if (error) failed("load team work");
+  return data as TeamWork[];
 }
 
 export async function updateItem(ctx: PinContext, input: UpdateItem) {
@@ -224,8 +389,10 @@ export async function updateItem(ctx: PinContext, input: UpdateItem) {
     .from(tables[input.module])
     .update({ [column]: input.status })
     .eq("id", input.id);
+  if (isSchedule(input.module)) query = query.eq("kind", input.module);
   if (role === "member") {
     query = query.eq("assignee_id", ctx.userId);
+    if (isSchedule(input.module)) query = query.neq("status", "cancelled");
     if (input.module === "calendar") query = query.in("status", ["planned", "in_review"]);
   }
   const { data, error } = await query.select("id").maybeSingle();

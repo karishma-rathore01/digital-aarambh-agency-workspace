@@ -2,10 +2,21 @@ import { describe, expect, it, beforeEach, vi } from "vitest";
 import type { PinContext } from "@/lib/founder-pin.server";
 import { canUpdateStatus, createSchema, listSchema, monthBounds } from "@/lib/workspace-mvp";
 
-const api = vi.hoisted(() => ({ from: vi.fn(), pin: vi.fn() }));
+const api = vi.hoisted(() => ({ from: vi.fn(), pin: vi.fn(), pinStatus: vi.fn() }));
 vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from: api.from } }));
-vi.mock("@/lib/founder-pin.server", () => ({ assertFounderPinSession: api.pin }));
-import { listItems, updateItem } from "@/lib/workspace-mvp.server";
+vi.mock("@/lib/founder-pin.server", () => ({
+  assertFounderPinSession: api.pin,
+  loadFounderPinStatus: api.pinStatus,
+}));
+import {
+  assignItem,
+  createItem,
+  listItems,
+  listTeamWork,
+  listUrgentNotices,
+  publishUrgentNotice,
+  updateItem,
+} from "@/lib/workspace-mvp.server";
 
 const ctx = (role?: string) =>
   ({
@@ -51,8 +62,8 @@ describe("workspace input rules", () => {
 describe("workspace server authorization", () => {
   beforeEach(() => vi.resetAllMocks());
 
-  it("does not access admin data for a member requesting Clients", async () => {
-    await expect(listItems(ctx("member"), "clients")).rejects.toThrow("don't have access");
+  it("does not access admin data for a member requesting Team access", async () => {
+    await expect(listItems(ctx("member"), "team")).rejects.toThrow("don't have access");
     expect(api.from).not.toHaveBeenCalled();
   });
 
@@ -72,7 +83,12 @@ describe("workspace server authorization", () => {
     q.select.mockReturnValue(q);
     q.eq.mockReturnValue(q);
     q.order.mockReturnValueOnce(q).mockResolvedValueOnce({ data: [], error: null });
-    api.from.mockReturnValue(q);
+    const clientQuery = { select: vi.fn(), eq: vi.fn(), neq: vi.fn(), order: vi.fn() };
+    clientQuery.select.mockReturnValue(clientQuery);
+    clientQuery.eq.mockReturnValue(clientQuery);
+    clientQuery.neq.mockReturnValue(clientQuery);
+    clientQuery.order.mockResolvedValue({ data: [], error: null });
+    api.from.mockReturnValueOnce(q).mockReturnValueOnce(clientQuery);
     expect(await listItems(ctx("member"), "tasks")).toMatchObject({ role: "member", items: [] });
     expect(api.pin).not.toHaveBeenCalled();
     expect(q.eq).toHaveBeenCalledWith("assignee_id", "my-account");
@@ -92,5 +108,91 @@ describe("workspace server authorization", () => {
       ["id", "elsewhere"],
       ["assignee_id", "my-account"],
     ]);
+  });
+});
+
+describe("team operations permissions", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  function readQuery(rows: unknown[] = []) {
+    const q = { select: vi.fn(), eq: vi.fn(), neq: vi.fn(), order: vi.fn() };
+    q.select.mockReturnValue(q);
+    q.eq.mockReturnValue(q);
+    q.neq.mockReturnValue(q);
+    q.order.mockReturnValueOnce(q).mockResolvedValue({ data: rows, error: null });
+    Object.assign(q, {
+      then: (done: (value: unknown) => void) =>
+        Promise.resolve({ data: rows, error: null }).then(done),
+    });
+    return q;
+  }
+
+  it.each(["clients", "pipeline"] as const)("limits member %s to assigned rows", async (module) => {
+    const query = readQuery();
+    api.from.mockReturnValue(query);
+    expect(await listItems(ctx("member"), module)).toMatchObject({
+      role: "member",
+      items: [],
+      people: [],
+    });
+    expect(query.eq).toHaveBeenCalledWith("assignee_id", "my-account");
+    expect(api.pin).not.toHaveBeenCalled();
+  });
+
+  it("keeps attendance history scoped to the member", async () => {
+    const query = readQuery();
+    api.from.mockReturnValue(query);
+    expect(await listItems(ctx("member"), "attendance")).toMatchObject({
+      role: "member",
+      items: [],
+    });
+    expect(query.eq).toHaveBeenCalledWith("member_id", "my-account");
+  });
+
+  it("does not let members record attendance, reassign leads, or open the full dashboard", async () => {
+    await expect(
+      createItem(ctx("member"), {
+        module: "attendance",
+        member_id: "my-account",
+        work_date: "2026-11-18",
+        status: "present",
+      }),
+    ).rejects.toThrow("Only a Founder");
+    await expect(
+      assignItem(ctx("member"), { module: "pipeline", id: "lead", assignee_id: "someone-else" }),
+    ).rejects.toThrow("don't have access");
+    await expect(listTeamWork(ctx("member"))).rejects.toThrow("don't have access");
+    expect(api.from).not.toHaveBeenCalled();
+  });
+
+  it("does not trust the assignee from a member's new lead request", async () => {
+    const insert = vi.fn().mockResolvedValue({ error: null });
+    api.from.mockReturnValue({ insert });
+    await createItem(ctx("member"), {
+      module: "pipeline",
+      title: "Inbound lead",
+      assignee_id: "someone-else",
+    });
+    expect(insert).toHaveBeenCalledWith({ title: "Inbound lead", assignee_id: "my-account" });
+  });
+
+  it("background dashboard refresh does not extend the Founder's PIN session", async () => {
+    api.pinStatus.mockResolvedValue({ role: "founder", verified: false });
+    await expect(listTeamWork(ctx("founder"))).rejects.toThrow("PIN verification required");
+    expect(api.pinStatus).toHaveBeenCalled();
+    expect(api.pin).not.toHaveBeenCalled();
+    expect(api.from).not.toHaveBeenCalled();
+  });
+
+  it("allows a member to read active urgent work but not post it", async () => {
+    const query = readQuery([{ id: "notice", title: "Team notice", due_on: null }]);
+    api.from.mockReturnValue(query);
+    expect(await listUrgentNotices(ctx("member"))).toHaveLength(1);
+    expect(query.eq).toHaveBeenCalledWith("status", "active");
+    await expect(publishUrgentNotice(ctx("member"), { title: "Not allowed" })).rejects.toThrow(
+      "don't have access",
+    );
+    expect(api.from).toHaveBeenCalledTimes(1);
+    expect(api.pin).not.toHaveBeenCalled();
   });
 });

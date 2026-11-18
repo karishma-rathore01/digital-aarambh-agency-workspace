@@ -1,9 +1,28 @@
 import { z } from "zod";
 
-export const modules = ["clients", "pipeline", "team", "tasks", "calendar"] as const;
+export const modules = [
+  "clients",
+  "pipeline",
+  "team",
+  "tasks",
+  "calendar",
+  "shoots",
+  "meetings",
+  "attendance",
+  "team-work",
+] as const;
 export const moduleSchema = z.enum(modules);
 export type Module = z.infer<typeof moduleSchema>;
 
+export const attendanceStatuses = [
+  "present",
+  "absent",
+  "late",
+  "half_day",
+  "leave",
+  "holiday",
+] as const;
+export const scheduleStatuses = ["scheduled", "completed", "cancelled"] as const;
 export const stages = ["new", "contacted", "proposal", "won", "lost"] as const;
 export const taskStatuses = ["todo", "in_progress", "done"] as const;
 export const contentStatuses = ["planned", "in_review", "approved", "published"] as const;
@@ -22,6 +41,8 @@ export const channels = ["instagram", "facebook", "linkedin", "youtube", "other"
 const date = z.string().date();
 const id = z.string().uuid();
 const title = z.string().trim().min(1, "A name is required.").max(160);
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a valid time.");
+const notes = z.string().trim().max(1000).optional();
 const optionalText = z.string().trim().max(250).optional();
 const optionalUrl = z
   .string()
@@ -30,6 +51,16 @@ const optionalUrl = z
   .url()
   .refine((value) => /^https?:\/\//i.test(value), "Use an https:// or http:// link.")
   .optional();
+
+const scheduleFields = {
+  title,
+  scheduled_on: date,
+  starts_at: time.optional(),
+  location: optionalText,
+  notes,
+  client_id: id.optional(),
+  assignee_id: id.optional(),
+};
 
 export const createSchema = z.discriminatedUnion("module", [
   z.object({
@@ -43,12 +74,23 @@ export const createSchema = z.discriminatedUnion("module", [
     instagram_url: optionalUrl,
     website_url: optionalUrl,
     joined_on: date.optional(),
+    assignee_id: id.optional(),
   }),
   z.object({
     module: z.literal("pipeline"),
     title,
     contact: optionalText,
     follow_up: date.optional(),
+    assignee_id: id.optional(),
+  }),
+  z.object({ module: z.literal("shoots"), ...scheduleFields }),
+  z.object({ module: z.literal("meetings"), ...scheduleFields }),
+  z.object({
+    module: z.literal("attendance"),
+    member_id: id,
+    work_date: date,
+    status: z.enum(attendanceStatuses),
+    notes,
   }),
   z.object({ module: z.literal("team"), email: z.string().trim().max(254).email() }),
   z.object({
@@ -73,6 +115,8 @@ export const updateSchema = z.discriminatedUnion("module", [
   z.object({ module: z.literal("pipeline"), id, status: z.enum(stages) }),
   z.object({ module: z.literal("tasks"), id, status: z.enum(taskStatuses) }),
   z.object({ module: z.literal("calendar"), id, status: z.enum(contentStatuses) }),
+  z.object({ module: z.literal("shoots"), id, status: z.enum(scheduleStatuses) }),
+  z.object({ module: z.literal("meetings"), id, status: z.enum(scheduleStatuses) }),
 ]);
 
 export const listSchema = z.object({
@@ -82,6 +126,26 @@ export const listSchema = z.object({
     .regex(/^20\d{2}-(0[1-9]|1[0-2])$/)
     .optional(),
 });
+export const assignmentSchema = z.object({
+  module: z.enum(["clients", "pipeline"]),
+  id,
+  assignee_id: id.nullable(),
+});
+export const urgentCreateSchema = z.object({ title, due_on: date.optional() });
+export const urgentResolveSchema = z.object({ id });
+export type Assignment = z.infer<typeof assignmentSchema>;
+export type UrgentNotice = { id: string; title: string; due_on: string | null };
+export type TeamWork = {
+  member_id: string;
+  member_name: string;
+  open_tasks: number;
+  overdue_tasks: number;
+  done_tasks: number;
+  planned_content: number;
+  upcoming_shoots: number;
+  upcoming_meetings: number;
+  recent_work: Array<{ kind: string; title: string; status: string; date: string | null }>;
+};
 export type CreateItem = z.infer<typeof createSchema>;
 export type UpdateItem = z.infer<typeof updateSchema>;
 
@@ -101,7 +165,10 @@ export type WorkspaceView = {
   clients: Choice[];
   people: Choice[];
 };
-export const isShared = (module: Module) => module === "tasks" || module === "calendar";
+export const isShared = (module: Module) => module !== "team" && module !== "team-work";
+export const memberCanCreate = (module: Module) => isShared(module) && module !== "attendance";
+export const isSchedule = (module: Module): module is "shoots" | "meetings" =>
+  module === "shoots" || module === "meetings";
 export function monthBounds(month: string) {
   const year = Number(month.slice(0, 4));
   const n = Number(month.slice(5, 7));
@@ -115,6 +182,8 @@ export function canUpdateStatus(role: "founder" | "member", input: UpdateItem) {
   return (
     role === "founder" ||
     input.module === "tasks" ||
+    input.module === "pipeline" ||
+    (isSchedule(input.module) && input.status !== "cancelled") ||
     (input.module === "calendar" && (input.status === "planned" || input.status === "in_review"))
   );
 }

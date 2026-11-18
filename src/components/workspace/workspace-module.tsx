@@ -7,17 +7,24 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  assignWorkspaceItem,
   createWorkspaceItem,
   listWorkspace,
   updateWorkspaceItem,
 } from "@/lib/workspace-mvp.functions";
 import {
+  assignmentSchema,
+  attendanceStatuses,
+  canUpdateStatus,
   categories,
   channels,
   clientStatuses,
   contentStatuses,
   createSchema,
   isShared,
+  isSchedule,
+  memberCanCreate,
+  scheduleStatuses,
   stages,
   taskStatuses,
   updateSchema,
@@ -36,6 +43,10 @@ const actions = {
   team: "Enable member",
   tasks: "Add task",
   calendar: "Plan content",
+  shoots: "Schedule shoot",
+  meetings: "Schedule meeting",
+  attendance: "Record attendance",
+  "team-work": "",
 };
 const choices = {
   clients: clientStatuses,
@@ -43,11 +54,16 @@ const choices = {
   tasks: taskStatuses,
   calendar: contentStatuses,
   team: [],
+  shoots: scheduleStatuses,
+  meetings: scheduleStatuses,
+  attendance: [],
+  "team-work": [],
 } as const;
 const labels: Record<string, string> = {
   todo: "To do",
   in_progress: "In progress",
   in_review: "In review",
+  half_day: "Half day",
 };
 const label = (value: string) => labels[value] ?? value.charAt(0).toUpperCase() + value.slice(1);
 const message = (error: unknown) => (error instanceof Error ? error.message : "Please try again.");
@@ -66,7 +82,9 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const list = useServerFn(listWorkspace);
   const create = useServerFn(createWorkspaceItem);
   const update = useServerFn(updateWorkspaceItem);
-  const monthKey = module === "calendar" ? format(month, "yyyy-MM") : undefined;
+  const assign = useServerFn(assignWorkspaceItem);
+  const monthKey =
+    module === "calendar" || module === "attendance" ? format(month, "yyyy-MM") : undefined;
   const query = useQuery({
     queryKey: ["workspace-mvp", role, module, monthKey],
     queryFn: () => list({ data: { module, month: monthKey } }),
@@ -82,8 +100,10 @@ export function WorkspaceModule({ module }: { module: Module }) {
     },
   });
   const change = useMutation({ mutationFn: update, onSuccess: refresh });
+  const assignment = useMutation({ mutationFn: assign, onSuccess: refresh });
   const meta = moduleMeta[module];
   const data = query.data;
+  const canCreate = data && (data.role === "founder" || memberCanCreate(module));
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -108,22 +128,30 @@ export function WorkspaceModule({ module }: { module: Module }) {
   function renderItem(item: Item) {
     if (!data) return null;
     const isFounder = data.role === "founder";
-    const options =
-      module === "calendar" && !isFounder
-        ? item.status === "planned" || item.status === "in_review"
-          ? ["planned", "in_review"]
-          : []
-        : choices[module];
+    const options = choices[module].filter((status) => {
+      const parsed = updateSchema.safeParse({ module, id: item.id, status });
+      return (
+        parsed.success &&
+        canUpdateStatus(data.role, parsed.data) &&
+        !(
+          data.role === "member" &&
+          ((module === "calendar" && ["approved", "published"].includes(item.status ?? "")) ||
+            (isSchedule(module) && item.status === "cancelled"))
+        )
+      );
+    });
     const clientName = data.clients.find((c) => c.id === item.client_id)?.name;
     const assignee = data.people.find((p) => p.id === item.assignee_id)?.name;
     return (
       <article key={item.id} className="min-w-0 rounded-xl border bg-card p-4">
-        <h3 className="break-words font-semibold">{item.title}</h3>
+        <h3 className="break-words font-semibold">
+          {module === "attendance" ? assignee || "My attendance" : item.title}
+        </h3>
         <p className="mt-1 break-words text-xs text-muted-foreground">
           {[
             module === "calendar" && item.detail ? label(item.detail) : item.detail,
             clientName,
-            assignee,
+            module === "attendance" ? null : assignee,
             item.date && module !== "calendar" ? item.date : null,
           ]
             .filter(Boolean)
@@ -156,6 +184,32 @@ export function WorkspaceModule({ module }: { module: Module }) {
               {label(item.status)}
             </span>
           ))}
+        {isFounder && (module === "clients" || module === "pipeline") && (
+          <div className="mt-3 space-y-1">
+            <Label htmlFor={`assignment-${item.id}`}>Assigned to</Label>
+            <select
+              id={`assignment-${item.id}`}
+              className={chooseClass}
+              disabled={assignment.isPending}
+              value={item.assignee_id ?? ""}
+              onChange={(event) => {
+                const parsed = assignmentSchema.safeParse({
+                  module,
+                  id: item.id,
+                  assignee_id: event.target.value || null,
+                });
+                if (parsed.success) assignment.mutate({ data: parsed.data });
+              }}
+            >
+              <option value="">Unassigned</option>
+              {data.people.map((person) => (
+                <option key={person.id} value={person.id}>
+                  {person.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </article>
     );
   }
@@ -177,7 +231,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
           <h1 className="mt-2 text-4xl font-semibold">{meta.label}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{meta.description}</p>
         </div>
-        {data?.role === "founder" && (
+        {canCreate && (
           <Button
             onClick={() => {
               add.reset();
@@ -192,7 +246,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
           </Button>
         )}
       </header>
-      {data?.role === "founder" && open && (
+      {data && canCreate && open && (
         <form onSubmit={submit} className="space-y-4 rounded-2xl border bg-card p-5 shadow-card">
           <h2 className="text-xl font-semibold">{actions[module]}</h2>
           {plannedFestival && (
@@ -206,17 +260,31 @@ export function WorkspaceModule({ module }: { module: Module }) {
               {validation || message(add.error)}
             </p>
           )}
-          <Button type="submit" disabled={add.isPending}>
+          <Button
+            type="submit"
+            disabled={add.isPending || (module === "calendar" && data.clients.length === 0)}
+          >
             {add.isPending ? "Saving…" : "Save"}
           </Button>
         </form>
+      )}
+      {assignment.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {message(assignment.error)}
+        </p>
+      )}
+      {module === "attendance" && (
+        <p className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">
+          Founder-recorded attendance. Self check-in is not available until office network
+          verification is configured.
+        </p>
       )}
       {change.isError && (
         <p role="alert" className="text-sm text-destructive">
           {message(change.error)}
         </p>
       )}
-      {module === "calendar" && (
+      {(module === "calendar" || module === "attendance") && (
         <div className="space-y-3 rounded-xl border bg-card p-3">
           <div className="flex items-center justify-between">
             <Button
@@ -235,35 +303,37 @@ export function WorkspaceModule({ module }: { module: Module }) {
               <ChevronRight />
             </Button>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-sm">
-            <label className="flex cursor-pointer items-center gap-2">
-              <input
-                type="checkbox"
-                checked={showFestivals}
-                onChange={(event) => setShowFestivals(event.target.checked)}
-                className="size-4 accent-primary"
-              />
-              Show festivals and key dates
-            </label>
-            {showFestivals && (
-              <details className="max-w-lg text-xs text-muted-foreground">
-                <summary className="cursor-pointer">India · Chhattisgarh · Date sources</summary>
-                <p className="mt-2">
-                  Selected dates for content planning. Movable dates are available for 2026–2027.
-                  Confirm dates that depend on local observance or moon sighting before posting.
-                </p>
-                <ul className="mt-2 space-y-1">
-                  {festivalSources.map(({ name, href }) => (
-                    <li key={href}>
-                      <a href={href} target="_blank" rel="noreferrer" className="underline">
-                        {name}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </div>
+          {module === "calendar" && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-sm">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={showFestivals}
+                  onChange={(event) => setShowFestivals(event.target.checked)}
+                  className="size-4 accent-primary"
+                />
+                Show festivals and key dates
+              </label>
+              {showFestivals && (
+                <details className="max-w-lg text-xs text-muted-foreground">
+                  <summary className="cursor-pointer">India · Chhattisgarh · Date sources</summary>
+                  <p className="mt-2">
+                    Selected dates for content planning. Movable dates are available for 2026–2027.
+                    Confirm dates that depend on local observance or moon sighting before posting.
+                  </p>
+                  <ul className="mt-2 space-y-1">
+                    {festivalSources.map(({ name, href }) => (
+                      <li key={href}>
+                        <a href={href} target="_blank" rel="noreferrer" className="underline">
+                          {name}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+          )}
         </div>
       )}
       {query.isPending && (
@@ -384,6 +454,8 @@ function Fields({
           {field("instagram_url", "Instagram URL", "url")}
           {field("website_url", "Website URL", "url")}
           {field("joined_on", "Joining date", "date")}
+          {data.role === "founder" &&
+            select("assignee_id", "Assigned to", data.people, "Unassigned")}
         </>
       )}
       {module === "pipeline" && (
@@ -391,6 +463,8 @@ function Fields({
           {field("title", "Lead or business name", "text", true)}
           {field("contact", "Contact details")}
           {field("follow_up", "Follow-up date", "date")}
+          {data.role === "founder" &&
+            select("assignee_id", "Assigned to", data.people, "Unassigned")}
         </>
       )}
       {module === "team" && (
@@ -400,6 +474,36 @@ function Fields({
             Member role. This does not send an invitation or set a password.
           </p>
           {field("email", "Member email", "email", true)}
+        </>
+      )}
+      {isSchedule(module) && (
+        <>
+          {field("title", module === "shoots" ? "Shoot title" : "Meeting title", "text", true)}
+          {field("scheduled_on", "Date", "date", true)}
+          {field("starts_at", "Start time (IST)", "time")}
+          {field("location", "Location or meeting link")}
+          {select("client_id", "Client", data.clients, "No client")}
+          {data.role === "founder" &&
+            select("assignee_id", "Assigned to", data.people, "Unassigned")}
+          <div className="space-y-1 sm:col-span-2">
+            <Label htmlFor="notes">
+              {module === "shoots" ? "Shoot requirements / notes" : "Meeting notes"}
+            </Label>
+            <textarea
+              id="notes"
+              name="notes"
+              maxLength={1000}
+              className="min-h-20 w-full rounded-md border bg-background p-2"
+            />
+          </div>
+        </>
+      )}
+      {module === "attendance" && (
+        <>
+          {select("member_id", "Team member", data.people, "Select a member", true)}
+          {field("work_date", "Work date (IST)", "date", true)}
+          {select("status", "Attendance", basic(attendanceStatuses), undefined, true, "present")}
+          {field("notes", "Notes (optional)")}
         </>
       )}
       {(module === "tasks" || module === "calendar") && (
@@ -418,7 +522,13 @@ function Fields({
             module === "calendar" ? "Select a client" : "No client",
             module === "calendar",
           )}
-          {select("assignee_id", "Assigned to", data.people, "Unassigned")}
+          {data.role === "founder" &&
+            select("assignee_id", "Assigned to", data.people, "Unassigned")}
+          {module === "calendar" && !data.clients.length && (
+            <p className="text-sm text-muted-foreground">
+              Assign an active client before creating a content item.
+            </p>
+          )}
           {module === "tasks" ? (
             field("due_on", "Due date", "date")
           ) : (

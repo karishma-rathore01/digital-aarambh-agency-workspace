@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
+import { TeamWorkDashboard, UrgentWork } from "@/components/workspace/team-operations-dashboard";
 import { moduleMeta } from "@/components/workspace/module-meta";
 import { useWorkspaceRole } from "@/components/workspace/workspace-role";
 import { isShared, modules } from "@/lib/workspace-mvp";
@@ -24,6 +25,8 @@ function Index() {
             : "See your assigned work, deadlines and upcoming content in one place."}
         </p>
       </section>
+      <UrgentWork />
+      {founder && <TeamWorkDashboard />}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Workspace modules">
         {modules
           .filter((module) => founder || isShared(module))
