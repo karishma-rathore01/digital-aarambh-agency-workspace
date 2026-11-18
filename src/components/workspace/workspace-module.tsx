@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { addMonths, endOfMonth, format, startOfMonth } from "date-fns";
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,6 +26,7 @@ import {
   type Module,
   type WorkspaceView,
 } from "@/lib/workspace-mvp";
+import { festivalSources, festivalsForMonth, type Festival } from "@/lib/workspace-festivals";
 import { moduleMeta } from "./module-meta";
 import { useWorkspaceRole } from "./workspace-role";
 
@@ -58,6 +59,8 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const permitted = role === "founder" || (role === "member" && isShared(module));
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [open, setOpen] = useState(false);
+  const [showFestivals, setShowFestivals] = useState(true);
+  const [plannedFestival, setPlannedFestival] = useState<Festival | null>(null);
   const [validation, setValidation] = useState("");
   const client = useQueryClient();
   const list = useServerFn(listWorkspace);
@@ -92,6 +95,14 @@ export function WorkspaceModule({ module }: { module: Module }) {
     if (!parsed.success)
       return setValidation(parsed.error.issues[0]?.message ?? "Check the form fields.");
     add.mutate({ data: parsed.data });
+  }
+
+  function planFestival(festival: Festival) {
+    if (data?.role !== "founder" || open || add.isPending) return;
+    setPlannedFestival(festival);
+    setValidation("");
+    add.reset();
+    setOpen(true);
   }
 
   function renderItem(item: Item) {
@@ -171,6 +182,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
             onClick={() => {
               add.reset();
               setValidation("");
+              setPlannedFestival(null);
               setOpen(!open);
             }}
             aria-expanded={open}
@@ -183,7 +195,12 @@ export function WorkspaceModule({ module }: { module: Module }) {
       {data?.role === "founder" && open && (
         <form onSubmit={submit} className="space-y-4 rounded-2xl border bg-card p-5 shadow-card">
           <h2 className="text-xl font-semibold">{actions[module]}</h2>
-          <Fields module={module} data={data} />
+          {plannedFestival && (
+            <p className="text-sm text-muted-foreground">
+              Planning for {plannedFestival.name}. Pick a client and adjust the post date if needed.
+            </p>
+          )}
+          <Fields module={module} data={data} festival={plannedFestival} />
           {(validation || add.isError) && (
             <p role="alert" className="text-sm text-destructive">
               {validation || message(add.error)}
@@ -200,22 +217,53 @@ export function WorkspaceModule({ module }: { module: Module }) {
         </p>
       )}
       {module === "calendar" && (
-        <div className="flex items-center justify-between rounded-xl border bg-card p-3">
-          <Button
-            variant="outline"
-            onClick={() => setMonth((value) => addMonths(value, -1))}
-            aria-label="Previous month"
-          >
-            <ChevronLeft />
-          </Button>
-          <h2 className="text-xl font-semibold">{format(month, "MMMM yyyy")}</h2>
-          <Button
-            variant="outline"
-            onClick={() => setMonth((value) => addMonths(value, 1))}
-            aria-label="Next month"
-          >
-            <ChevronRight />
-          </Button>
+        <div className="space-y-3 rounded-xl border bg-card p-3">
+          <div className="flex items-center justify-between">
+            <Button
+              variant="outline"
+              onClick={() => setMonth((value) => addMonths(value, -1))}
+              aria-label="Previous month"
+            >
+              <ChevronLeft />
+            </Button>
+            <h2 className="text-xl font-semibold">{format(month, "MMMM yyyy")}</h2>
+            <Button
+              variant="outline"
+              onClick={() => setMonth((value) => addMonths(value, 1))}
+              aria-label="Next month"
+            >
+              <ChevronRight />
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-sm">
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={showFestivals}
+                onChange={(event) => setShowFestivals(event.target.checked)}
+                className="size-4 accent-primary"
+              />
+              Show festivals and key dates
+            </label>
+            {showFestivals && (
+              <details className="max-w-lg text-xs text-muted-foreground">
+                <summary className="cursor-pointer">India · Chhattisgarh · Date sources</summary>
+                <p className="mt-2">
+                  Selected dates for content planning. Movable dates are available for 2026–2027.
+                  Confirm dates that depend on local observance or moon sighting before posting.
+                </p>
+                <ul className="mt-2 space-y-1">
+                  {festivalSources.map(({ name, href }) => (
+                    <li key={href}>
+                      <a href={href} target="_blank" rel="noreferrer" className="underline">
+                        {name}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
         </div>
       )}
       {query.isPending && (
@@ -247,8 +295,14 @@ export function WorkspaceModule({ module }: { module: Module }) {
           })}
         </div>
       )}
-      {data && module === "calendar" && (
-        <Month month={month} items={data.items} renderItem={renderItem} />
+      {module === "calendar" && (
+        <Month
+          month={month}
+          items={data?.items ?? []}
+          festivals={showFestivals && monthKey ? festivalsForMonth(monthKey) : []}
+          onPlan={data?.role === "founder" && !open ? planFestival : undefined}
+          renderItem={renderItem}
+        />
       )}
       {data &&
         module !== "calendar" &&
@@ -268,11 +322,25 @@ export function WorkspaceModule({ module }: { module: Module }) {
   );
 }
 
-function Fields({ module, data }: { module: Module; data: WorkspaceView }) {
-  const field = (name: string, title: string, type = "text", required = false) => (
+function Fields({
+  module,
+  data,
+  festival,
+}: {
+  module: Module;
+  data: WorkspaceView;
+  festival: Festival | null;
+}) {
+  const field = (
+    name: string,
+    title: string,
+    type = "text",
+    required = false,
+    defaultValue?: string,
+  ) => (
     <div className="space-y-1" key={name}>
       <Label htmlFor={name}>{title}</Label>
-      <Input id={name} name={name} type={type} required={required} />
+      <Input id={name} name={name} type={type} required={required} defaultValue={defaultValue} />
     </div>
   );
   const select = (
@@ -336,7 +404,13 @@ function Fields({ module, data }: { module: Module; data: WorkspaceView }) {
       )}
       {(module === "tasks" || module === "calendar") && (
         <>
-          {field("title", module === "tasks" ? "Task title" : "Content title", "text", true)}
+          {field(
+            "title",
+            module === "tasks" ? "Task title" : "Content title",
+            "text",
+            true,
+            festival?.name,
+          )}
           {select(
             "client_id",
             "Client",
@@ -349,7 +423,7 @@ function Fields({ module, data }: { module: Module; data: WorkspaceView }) {
             field("due_on", "Due date", "date")
           ) : (
             <>
-              {field("scheduled_on", "Scheduled date", "date", true)}
+              {field("scheduled_on", "Scheduled date", "date", true, festival?.date)}
               {select("channel", "Channel", basic(channels), undefined, true, "instagram")}
             </>
           )}
@@ -362,10 +436,14 @@ function Fields({ module, data }: { module: Module; data: WorkspaceView }) {
 function Month({
   month,
   items,
+  festivals,
+  onPlan,
   renderItem,
 }: {
   month: Date;
   items: Item[];
+  festivals: Festival[];
+  onPlan: ((festival: Festival) => void) | undefined;
   renderItem: (item: Item) => ReactNode;
 }) {
   const offset = (month.getDay() + 6) % 7;
@@ -391,6 +469,40 @@ function Month({
               >
                 {day}
               </span>
+              {festivals
+                .filter((festival) => festival.date === date)
+                .map((festival) => (
+                  <div
+                    key={festival.name}
+                    className="rounded-md border border-primary/20 bg-primary/5 px-2 py-1.5 text-xs"
+                  >
+                    <div className="flex items-start gap-1">
+                      <Sparkles
+                        className="mt-0.5 size-3 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                      <strong className="break-words text-primary">{festival.name}</strong>
+                    </div>
+                    {(festival.region === "Chhattisgarh" || festival.note) && (
+                      <p className="mt-1 text-muted-foreground">
+                        {festival.region === "Chhattisgarh" && (
+                          <span className="block">Chhattisgarh</span>
+                        )}
+                        {festival.note && <span className="block">{festival.note}</span>}
+                      </p>
+                    )}
+                    {onPlan && (
+                      <button
+                        type="button"
+                        aria-label={`Plan content for ${festival.name}`}
+                        className="mt-1 text-primary underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={() => onPlan(festival)}
+                      >
+                        Plan post
+                      </button>
+                    )}
+                  </div>
+                ))}
               {items.filter((item) => item.date === date).map(renderItem)}
             </section>
           );
