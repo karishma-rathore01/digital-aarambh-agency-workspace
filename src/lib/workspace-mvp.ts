@@ -198,6 +198,45 @@ const attendanceClockFormat = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",
   hour: "numeric",
   minute: "2-digit",
+  second: "2-digit",
   timeZoneName: "short",
 });
 export const attendanceTime = (value: string) => attendanceClockFormat.format(new Date(value));
+
+const editableAttendanceTime = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/, "Enter a valid time in IST.");
+export const attendanceTimeEditSchema = z.object({
+  id,
+  clockIn: editableAttendanceTime.optional(),
+  clockOut: editableAttendanceTime.optional(),
+});
+export type AttendanceTimeEdit = z.infer<typeof attendanceTimeEditSchema>;
+
+const attendanceInputFormat = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+export const attendanceInputTime = (value?: string | null) =>
+  value ? attendanceInputFormat.format(new Date(value)) : "";
+
+export function resolveAttendanceTimes(
+  record: { work_date: string; clock_in_at: string | null; clock_out_at: string | null },
+  edit: AttendanceTimeEdit,
+) {
+  const resolve = (time: string | undefined, current: string | null) => {
+    if (!time) return current;
+    const localTime = time.length === 5 ? `${time}:00` : time;
+    if (attendanceInputTime(current) === localTime) return current;
+    return new Date(`${record.work_date}T${localTime}+05:30`).toISOString();
+  };
+  const clock_in_at = resolve(edit.clockIn, record.clock_in_at);
+  const clock_out_at = resolve(edit.clockOut, record.clock_out_at);
+  if (clock_out_at && (!clock_in_at || Date.parse(clock_out_at) < Date.parse(clock_in_at))) {
+    throw new Error("Clock-out must be at or after clock-in on the attendance date.");
+  }
+  return { clock_in_at, clock_out_at };
+}

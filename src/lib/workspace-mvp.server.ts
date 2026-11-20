@@ -16,6 +16,8 @@ import {
   isSchedule,
   memberCanCreate,
   monthBounds,
+  resolveAttendanceTimes,
+  type AttendanceTimeEdit,
   type Assignment,
   type Choice,
   type CreateItem,
@@ -462,6 +464,33 @@ export async function officeClock(ctx: PinContext, action: "in" | "out") {
       clock_out_at: today.clock_out_at,
     },
   };
+}
+
+export async function correctAttendanceTimes(ctx: PinContext, input: AttendanceTimeEdit) {
+  await roleFor(ctx, "team");
+  const attendance = db().from("workspace_attendance");
+  const { data, error } = await attendance
+    .select("work_date,clock_in_at,clock_out_at")
+    .eq("id", input.id)
+    .maybeSingle();
+  if (error) failed("load attendance for edit");
+  if (!data) throw new Error("This attendance record no longer exists.");
+  const times = resolveAttendanceTimes(data, input);
+  if (times.clock_in_at === data.clock_in_at && times.clock_out_at === data.clock_out_at) return;
+  let update = attendance
+    .update({
+      ...times,
+      recorded_by: ctx.userId,
+      recorded_at: new Date().toISOString(),
+    })
+    .eq("id", input.id);
+  for (const key of ["clock_in_at", "clock_out_at"] as const) {
+    // A member can clock out while this edit is pending. Never overwrite that event silently.
+    update = data[key] === null ? update.is(key, null) : update.eq(key, data[key]);
+  }
+  const saved = await update.select("id").maybeSingle();
+  if (saved.error) failed("correct attendance times");
+  if (!saved.data) throw new Error("Attendance changed while saving. Refresh and try again.");
 }
 
 export async function clientDetails(ctx: PinContext, id: string) {

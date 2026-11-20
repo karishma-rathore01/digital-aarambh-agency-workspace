@@ -40,6 +40,7 @@ import { moduleMeta } from "./module-meta";
 import { useWorkspaceRole } from "./workspace-role";
 import { ClientDetails } from "./client-details";
 import { OfficeAttendance } from "./office-attendance";
+import { AttendanceTimeEditor } from "./attendance-time-editor";
 import { getRouteApi } from "@tanstack/react-router";
 
 const accountRoute = getRouteApi("/_authenticated");
@@ -95,7 +96,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const monthKey =
     module === "calendar" || module === "attendance" ? format(month, "yyyy-MM") : undefined;
   const query = useQuery({
-    queryKey: ["workspace-mvp", role, module, monthKey],
+    queryKey: ["workspace-mvp", role, module, monthKey, user.id],
     queryFn: () => list({ data: { module, month: monthKey } }),
     enabled: permitted,
     retry: false,
@@ -208,6 +209,11 @@ export function WorkspaceModule({ module }: { module: Module }) {
               .filter(Boolean)
               .join(" · ")}
           </p>
+        )}
+        {module === "attendance" && isFounder && (
+          <div className="mt-3">
+            <AttendanceTimeEditor item={item} name={assignee || "Team member"} />
+          </div>
         )}
         {module === "calendar" && (
           <label className="mt-3 flex items-center gap-2 text-sm">

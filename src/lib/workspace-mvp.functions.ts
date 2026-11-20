@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   assignmentSchema,
+  attendanceTimeEditSchema,
   createSchema,
   listSchema,
   officeClockSchema,
@@ -123,4 +124,12 @@ export const configureOfficeNetwork = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { officeNetworkSetup } = await import("./workspace-mvp.server");
     return officeNetworkSetup(context, data.enroll);
+  });
+
+export const correctWorkspaceAttendanceTimes = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => attendanceTimeEditSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { correctAttendanceTimes } = await import("./workspace-mvp.server");
+    await correctAttendanceTimes(context, data);
   });

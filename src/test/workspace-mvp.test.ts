@@ -1,7 +1,14 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 import { withOfficeNetwork } from "@/lib/office-network.server";
 import type { PinContext } from "@/lib/founder-pin.server";
-import { canUpdateStatus, createSchema, listSchema, monthBounds } from "@/lib/workspace-mvp";
+import {
+  attendanceTimeEditSchema,
+  canUpdateStatus,
+  createSchema,
+  listSchema,
+  monthBounds,
+  resolveAttendanceTimes,
+} from "@/lib/workspace-mvp";
 
 const api = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), pin: vi.fn(), pinStatus: vi.fn() }));
 vi.mock("@/integrations/supabase/client.server", () => ({
@@ -13,6 +20,7 @@ vi.mock("@/lib/founder-pin.server", () => ({
 }));
 import {
   assignItem,
+  correctAttendanceTimes,
   createPrivateSubmission,
   listPrivateSubmissions,
   reviewPrivateSubmission,
@@ -65,6 +73,61 @@ describe("workspace input rules", () => {
     const input = { module: "calendar", id: "item", status: "approved" } as const;
     expect(canUpdateStatus("member", input)).toBe(false);
     expect(canUpdateStatus("founder", input)).toBe(true);
+  });
+});
+
+describe("attendance time corrections", () => {
+  const id = "9b922878-f8bf-4d82-80c9-dc40d2038bde";
+  const record = {
+    work_date: "2026-11-20",
+    clock_in_at: "2026-11-20T03:30:00.123Z",
+    clock_out_at: null,
+  };
+  beforeEach(() => vi.resetAllMocks());
+
+  it("interprets entered times in IST, rejects backwards times and preserves unchanged precision", () => {
+    expect(attendanceTimeEditSchema.safeParse({ id, clockIn: "24:15" }).success).toBe(false);
+    expect(resolveAttendanceTimes(record, { id, clockIn: "09:00", clockOut: "18:03:12" })).toEqual({
+      clock_in_at: record.clock_in_at,
+      clock_out_at: "2026-11-20T12:33:12.000Z",
+    });
+    expect(() => resolveAttendanceTimes(record, { id, clockOut: "08:59" })).toThrow("at or after");
+  });
+
+  it("does not allow members or an unverified Founder to edit attendance", async () => {
+    await expect(correctAttendanceTimes(ctx("member"), { id, clockOut: "18:00" })).rejects.toThrow(
+      "don't have access",
+    );
+    api.pin.mockRejectedValueOnce(new Error("PIN required"));
+    await expect(correctAttendanceTimes(ctx("founder"), { id, clockOut: "18:00" })).rejects.toThrow(
+      "PIN required",
+    );
+    expect(api.from).not.toHaveBeenCalled();
+  });
+
+  it("lets a verified Founder save a correction, conditional on the saved timestamps not changing", async () => {
+    const q = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+      maybeSingle: vi
+        .fn()
+        .mockResolvedValueOnce({ data: record, error: null })
+        .mockResolvedValueOnce({ data: { id }, error: null }),
+    };
+    api.from.mockReturnValue(q);
+    await correctAttendanceTimes(ctx("founder"), { id, clockOut: "18:00" });
+    expect(api.pin).toHaveBeenCalled();
+    expect(q.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recorded_by: "my-account",
+        clock_in_at: record.clock_in_at,
+        clock_out_at: "2026-11-20T12:30:00.000Z",
+      }),
+    );
+    expect(q.eq).toHaveBeenCalledWith("clock_in_at", record.clock_in_at);
+    expect(q.is).toHaveBeenCalledWith("clock_out_at", null);
   });
 });
 

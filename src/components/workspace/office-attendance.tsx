@@ -10,6 +10,7 @@ import {
   syncOfficeClock,
 } from "@/lib/workspace-mvp.functions";
 import { attendanceTime } from "@/lib/workspace-mvp";
+import { AttendanceTimeEditor } from "./attendance-time-editor";
 
 export function OfficeAttendance({ memberId }: { memberId: string }) {
   const client = useQueryClient();
@@ -34,10 +35,11 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
   const today = query.data?.today;
   const network = query.data?.network;
   const inAt = today?.clock_in_at;
+  const outAt = today?.clock_out_at;
   useEffect(() => {
     if (inAt)
       void client.invalidateQueries({ queryKey: ["workspace-mvp", "member", "attendance"] });
-  }, [client, inAt]);
+  }, [client, inAt, outAt]);
   return (
     <section className="space-y-3 rounded-2xl border bg-card p-5">
       <h2 className="flex items-center gap-2 text-xl font-semibold">
@@ -53,6 +55,9 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
               : network === "not_configured"
                 ? "Office network attendance has not been configured yet."
                 : "Checking office network…"}
+      </p>
+      <p className="text-sm text-muted-foreground">
+        Check-in records the first verified office connection while your dashboard is open.
       </p>
       {today && (
         <p className="text-sm">
@@ -181,6 +186,13 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
                 .filter(Boolean)
                 .join(" · ")}
             </span>
+            <AttendanceTimeEditor
+              item={item}
+              name={
+                query.data?.people.find((person) => person.id === item.assignee_id)?.name ??
+                "Team member"
+              }
+            />
           </li>
         ))}
       </ul>
