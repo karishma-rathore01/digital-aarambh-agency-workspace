@@ -1,7 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isIP } from "node:net";
 
-const officeNetwork = new AsyncLocalStorage<string>();
+type RequestCheck = {
+  ip?: string;
+  edgeMetadata: boolean;
+  forwardedByWorker: boolean;
+  visitorHeader: "valid" | "invalid" | "missing";
+};
+const officeNetwork = new AsyncLocalStorage<RequestCheck>();
 
 function normalize(ip: string): string | undefined {
   if (ip.includes("%")) return undefined;
@@ -11,19 +17,49 @@ function normalize(ip: string): string | undefined {
   return undefined;
 }
 
-export function trustedVisitorIp(request: Request): string | undefined {
+function checkRequest(request: Request): RequestCheck {
   const cf = (request as Request & { cf?: { colo?: string } }).cf;
-  // Read from the original edge request only. Never use user-supplied forwarding or SSID fields.
-  if (!cf?.colo || request.headers.has("cf-worker")) return;
-  return normalize(request.headers.get("cf-connecting-ip") ?? "");
+  const edgeMetadata = Boolean(cf?.colo);
+  const forwardedByWorker = request.headers.has("cf-worker");
+  const header = request.headers.get("cf-connecting-ip");
+  const ip = normalize(header ?? "");
+
+  // Verification still requires a valid IP, trusted edge metadata and no worker forwarding.
+  return {
+    ...(edgeMetadata && !forwardedByWorker && ip ? { ip } : {}),
+    edgeMetadata,
+    forwardedByWorker,
+    visitorHeader: ip ? "valid" : header === null ? "missing" : "invalid",
+  };
+}
+
+export function trustedVisitorIp(request: Request): string | undefined {
+  return checkRequest(request).ip;
 }
 
 export function withOfficeNetwork<T>(request: Request, run: () => T): T {
-  return officeNetwork.run(trustedVisitorIp(request) ?? "", run);
+  return officeNetwork.run(checkRequest(request), run);
 }
 
 export function currentOfficeCandidate() {
-  return officeNetwork.getStore() || undefined;
+  return officeNetwork.getStore()?.ip;
+}
+
+export function officeNetworkDiagnostic() {
+  const check = officeNetwork.getStore();
+  if (!check) return { code: "NET-CONTEXT" } as const;
+  // Return only diagnostics, never the captured address or raw headers.
+  const { edgeMetadata, forwardedByWorker, visitorHeader } = check;
+  const code = forwardedByWorker
+    ? "NET-WORKER-HOP"
+    : !edgeMetadata
+      ? "NET-EDGE-METADATA"
+      : visitorHeader === "missing"
+        ? "NET-IP-MISSING"
+        : visitorHeader === "invalid"
+          ? "NET-IP-INVALID"
+          : "NET-OK";
+  return { code, edgeMetadata, forwardedByWorker, visitorHeader } as const;
 }
 
 // IPv6 devices on the same office LAN normally have different addresses in the same /64.

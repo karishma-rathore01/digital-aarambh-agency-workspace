@@ -245,6 +245,38 @@ describe("team operations permissions", () => {
     expect(api.from).not.toHaveBeenCalled();
   });
 
+  it("returns only diagnostic metadata after the Founder PIN check and does not enroll", async () => {
+    api.pinStatus.mockResolvedValueOnce({ role: "founder", verified: false });
+    await expect(officeNetworkSetup(ctx("founder"), false)).rejects.toThrow(
+      "PIN verification required",
+    );
+    expect(api.from).not.toHaveBeenCalled();
+    api.pinStatus.mockResolvedValueOnce({ role: "founder", verified: true });
+    const q = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { public_ip: "192.0.2.4" }, error: null }),
+    };
+    api.from.mockReturnValue(q);
+    const request = new Request("https://example.com", {
+      headers: { "cf-connecting-ip": "192.0.2.3" },
+    });
+    const result = await withOfficeNetwork(request, () =>
+      officeNetworkSetup(ctx("founder"), false),
+    );
+    expect(result).toEqual({
+      network: "off_network",
+      canEnroll: false,
+      diagnostic: {
+        code: "NET-EDGE-METADATA",
+        edgeMetadata: false,
+        forwardedByWorker: false,
+        visitorHeader: "valid",
+      },
+    });
+    expect(api.from).toHaveBeenCalledExactlyOnceWith("workspace_office_network");
+  });
+
   it("does not write attendance off-network and reads only the current member's record", async () => {
     const q = {
       select: vi.fn().mockReturnThis(),

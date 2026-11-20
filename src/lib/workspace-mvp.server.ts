@@ -1,6 +1,7 @@
 import {
   currentOfficeCandidate,
   officeNetworkFingerprint,
+  officeNetworkDiagnostic,
   officeNetworkStatus,
 } from "./office-network.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -426,13 +427,19 @@ export async function officeNetworkSetup(ctx: PinContext, enroll: boolean) {
   if (enroll) {
     const publicIp = officeNetworkFingerprint(candidate);
     if (!publicIp)
-      throw new Error("This preview cannot verify the network. Open the app directly and retry.");
+      throw new Error(
+        "This request could not be verified. Recheck the network and review the diagnostic code.",
+      );
     const { error } = await db()
       .from("workspace_office_network")
       .upsert({ singleton: true, public_ip: publicIp }, { onConflict: "singleton" });
     if (error) failed("register office network");
   }
-  return { network: officeNetworkStatus(await readOfficeNetwork()), canEnroll: Boolean(candidate) };
+  return {
+    network: officeNetworkStatus(await readOfficeNetwork()),
+    canEnroll: Boolean(candidate),
+    diagnostic: officeNetworkDiagnostic(),
+  };
 }
 
 export async function officeClock(ctx: PinContext, action: "in" | "out") {

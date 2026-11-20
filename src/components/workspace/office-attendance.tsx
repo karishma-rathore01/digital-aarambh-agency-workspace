@@ -91,6 +91,16 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
   );
 }
 
+const networkDiagnosticLabels = {
+  "NET-CONTEXT": "The attendance server did not receive request context.",
+  "NET-WORKER-HOP":
+    "The request was forwarded by another worker. This app does not trust that route for attendance.",
+  "NET-EDGE-METADATA": "The request did not include trusted Cloudflare edge metadata.",
+  "NET-IP-MISSING": "The trusted request did not include a visitor IP header.",
+  "NET-IP-INVALID": "The visitor IP header could not be read as a single IP address.",
+  "NET-OK": "The server received a trusted network address.",
+} as const;
+
 export function FounderAttendance({ founderId }: { founderId: string }) {
   const list = useServerFn(listFounderAttendanceToday);
   const setup = useServerFn(configureOfficeNetwork);
@@ -136,13 +146,13 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
             <>
               {network.data?.canEnroll === false && (
                 <p className="text-muted-foreground">
-                  Open the app directly to let the server verify your network.
+                  This request could not be verified for attendance. See the diagnostic below.
                 </p>
               )}
               <Button
                 size="sm"
                 variant="outline"
-                disabled={!network.data?.canEnroll || enroll.isPending}
+                disabled={!network.data?.canEnroll || network.isFetching || enroll.isPending}
                 onClick={() => enroll.mutate()}
               >
                 {network.data?.network === "off_network"
@@ -151,6 +161,36 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
               </Button>
             </>
           )}
+          <div className="space-y-2 rounded-md bg-secondary/60 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-medium">Network diagnostics</h3>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={network.isFetching || enroll.isPending}
+                onClick={() => void network.refetch()}
+              >
+                {network.isFetching ? "Checking…" : "Recheck network"}
+              </Button>
+            </div>
+            {network.data && (
+              <p role="status" className="break-words text-sm text-muted-foreground">
+                <strong className="font-mono text-foreground">
+                  {network.data.diagnostic.code}
+                </strong>
+                {" · "}
+                {networkDiagnosticLabels[network.data.diagnostic.code]}
+              </p>
+            )}
+            {network.data && "edgeMetadata" in network.data.diagnostic && (
+              <p className="text-xs text-muted-foreground">
+                Edge metadata: {network.data.diagnostic.edgeMetadata ? "present" : "missing"}
+                {" · "}Worker forwarding: {network.data.diagnostic.forwardedByWorker ? "yes" : "no"}
+                {" · "}Visitor IP header: {network.data.diagnostic.visitorHeader}
+              </p>
+            )}
+          </div>
           {(network.isError || enroll.isError) && (
             <p role="alert" className="text-destructive">
               Could not configure the network.

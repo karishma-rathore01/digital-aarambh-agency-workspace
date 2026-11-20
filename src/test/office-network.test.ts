@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   officeNetworkStatus,
+  officeNetworkDiagnostic,
   trustedVisitorIp,
   withOfficeNetwork,
 } from "@/lib/office-network.server";
@@ -20,6 +21,26 @@ describe("office network attestation", () => {
       trustedVisitorIp(request("192.0.2.3", true, { "cf-worker": "example.com" })),
     ).toBeUndefined();
     expect(trustedVisitorIp(request("192.0.2.3, 192.0.2.4", true))).toBeUndefined();
+  });
+
+  it("classifies the live checks without exposing IPs or header contents", () => {
+    expect(officeNetworkDiagnostic()).toEqual({ code: "NET-CONTEXT" });
+    const inputs = [
+      [request("192.0.2.3", false), "NET-EDGE-METADATA"],
+      [request("192.0.2.3", true, { "cf-worker": "example.com" }), "NET-WORKER-HOP"],
+      [
+        Object.assign(new Request("https://example.com"), { cf: { colo: "BOM" } }),
+        "NET-IP-MISSING",
+      ],
+      [request("192.0.2.3, 192.0.2.4", true), "NET-IP-INVALID"],
+      [request("192.0.2.3", true), "NET-OK"],
+    ] as const;
+    for (const [req, code] of inputs) {
+      const result = withOfficeNetwork(req, officeNetworkDiagnostic);
+      expect(result.code).toBe(code);
+      expect(JSON.stringify(result)).not.toMatch(/192\.0\.2|example\.com|BOM/);
+      expect(Boolean(trustedVisitorIp(req))).toBe(code === "NET-OK");
+    }
   });
 
   it("fails closed without setup and compares authenticated IPv4 addresses and IPv6 LAN subnets", async () => {
