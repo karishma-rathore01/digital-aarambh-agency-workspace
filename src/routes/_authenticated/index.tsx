@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { FounderInbox, SubmitToFounder } from "@/components/workspace/founder-submissions";
 import { ArrowUpRight } from "lucide-react";
 import { TeamWorkDashboard, UrgentWork } from "@/components/workspace/team-operations-dashboard";
 import { moduleMeta } from "@/components/workspace/module-meta";
@@ -26,6 +27,7 @@ function Index() {
         </p>
       </section>
       <UrgentWork />
+      {founder ? <FounderInbox /> : <SubmitToFounder />}
       {founder && <TeamWorkDashboard />}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Workspace modules">
         {modules

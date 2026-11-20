@@ -153,6 +153,35 @@ export function UrgentWork() {
   );
 }
 
+function CountChart({ title, bars }: { title: string; bars: Array<[string, number]> }) {
+  const max = Math.max(1, ...bars.map(([, count]) => Number(count)));
+  return (
+    <figure className="min-w-0 space-y-2 rounded-lg border bg-card p-3">
+      <figcaption className="text-sm font-semibold">{title}</figcaption>
+      <dl className="space-y-2">
+        {bars.map(([label, count], index) => (
+          <div key={label}>
+            <div className="flex justify-between gap-2 text-xs">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="font-semibold">{count}</dd>
+            </div>
+            <div aria-hidden="true" className="mt-1 h-2 overflow-hidden rounded-full bg-secondary">
+              <div
+                className={
+                  index === 0
+                    ? "h-full rounded-full bg-primary"
+                    : "h-full rounded-full bg-foreground/65"
+                }
+                style={{ width: `${(100 * Number(count)) / max}%` }}
+              />
+            </div>
+          </div>
+        ))}
+      </dl>
+    </figure>
+  );
+}
+
 export function TeamWorkDashboard() {
   const role = useWorkspaceRole();
   const list = useServerFn(listWorkspaceTeamWork);
@@ -222,6 +251,23 @@ export function TeamWorkDashboard() {
                 </div>
               ))}
             </dl>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <CountChart
+                title="Assigned tasks · current status"
+                bars={[
+                  ["Completed", member.done_tasks],
+                  ["Open, not overdue", Math.max(0, member.open_tasks - member.overdue_tasks)],
+                  ["Overdue", member.overdue_tasks],
+                ]}
+              />
+              <CountChart
+                title="Private submissions · all time"
+                bars={[
+                  ["Pending review", member.pending_submissions],
+                  ["Reviewed", member.reviewed_submissions],
+                ]}
+              />
+            </div>
             {member.recent_work.length > 0 && (
               <ul className="divide-y">
                 {member.recent_work.map((item, i) => (

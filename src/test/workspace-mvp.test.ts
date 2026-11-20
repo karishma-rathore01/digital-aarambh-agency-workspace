@@ -10,6 +10,9 @@ vi.mock("@/lib/founder-pin.server", () => ({
 }));
 import {
   assignItem,
+  createPrivateSubmission,
+  listPrivateSubmissions,
+  reviewPrivateSubmission,
   createItem,
   listItems,
   listTeamWork,
@@ -194,5 +197,58 @@ describe("team operations permissions", () => {
     );
     expect(api.from).toHaveBeenCalledTimes(1);
     expect(api.pin).not.toHaveBeenCalled();
+  });
+});
+
+describe("Founder-only submissions", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it("blocks members and a Founder without PIN from listing private submissions", async () => {
+    await expect(listPrivateSubmissions(ctx("member"), { page: 0, filter: "all" })).rejects.toThrow(
+      "don't have access",
+    );
+    api.pinStatus.mockResolvedValue({ role: "founder", verified: false });
+    await expect(
+      listPrivateSubmissions(ctx("founder"), { page: 0, filter: "all" }),
+    ).rejects.toThrow("PIN verification required");
+    expect(api.from).not.toHaveBeenCalled();
+  });
+
+  it("uses the authenticated member ID and does not return the saved submission", async () => {
+    const insert = vi.fn().mockResolvedValue({ error: null });
+    api.from.mockReturnValue({ insert });
+    const input = {
+      category: "client" as const,
+      title: "Private",
+      details: "A private note",
+      member_id: "another-user",
+    };
+    expect(await createPrivateSubmission(ctx("member"), input)).toBeUndefined();
+    expect(insert).toHaveBeenCalledWith({
+      category: "client",
+      title: "Private",
+      details: "A private note",
+      member_id: "my-account",
+    });
+  });
+
+  it("allows a verified Founder to open the inbox and members cannot mark it reviewed", async () => {
+    const q = { select: vi.fn(), is: vi.fn(), order: vi.fn(), range: vi.fn() };
+    q.select.mockReturnValue(q);
+    q.is.mockReturnValue(q);
+    q.order.mockReturnValue(q);
+    q.range.mockResolvedValue({ data: [], error: null });
+    api.pinStatus.mockResolvedValue({ role: "founder", verified: true });
+    api.from.mockReturnValue(q);
+    expect(await listPrivateSubmissions(ctx("founder"), { page: 1, filter: "pending" })).toEqual({
+      entries: [],
+      hasNext: false,
+    });
+    expect(q.is).toHaveBeenCalledWith("reviewed_at", null);
+    expect(q.range).toHaveBeenCalledWith(20, 40);
+    await expect(reviewPrivateSubmission(ctx("member"), "some-id")).rejects.toThrow(
+      "don't have access",
+    );
+    expect(api.from).toHaveBeenCalledTimes(1);
   });
 });

@@ -144,6 +144,8 @@ export type TeamWork = {
   planned_content: number;
   upcoming_shoots: number;
   upcoming_meetings: number;
+  pending_submissions: number;
+  reviewed_submissions: number;
   recent_work: Array<{ kind: string; title: string; status: string; date: string | null }>;
 };
 export type CreateItem = z.infer<typeof createSchema>;

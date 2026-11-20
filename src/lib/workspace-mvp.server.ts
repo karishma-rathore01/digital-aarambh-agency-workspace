@@ -21,6 +21,13 @@ import {
   type WorkspaceView,
 } from "./workspace-mvp";
 
+import {
+  submissionPageSize,
+  type InboxInput,
+  type Submission,
+  type SubmissionInput,
+} from "./workspace-submissions";
+
 const db = () => supabaseAdmin as unknown as SupabaseClient;
 const tables = {
   clients: "clients",
@@ -376,9 +383,83 @@ export async function resolveUrgentNotice(ctx: PinContext, id: string) {
 
 export async function listTeamWork(ctx: PinContext): Promise<TeamWork[]> {
   await roleFor(ctx, "team-work", true);
-  const { data, error } = await db().rpc("workspace_team_work");
-  if (error) failed("load team work");
-  return data as TeamWork[];
+  const database = db();
+  const [work, counts] = await Promise.all([
+    database.rpc("workspace_team_work"),
+    database.rpc("workspace_submission_counts"),
+  ]);
+  if (work.error || counts.error) failed("load team work");
+  const members = work.data as Omit<TeamWork, "pending_submissions" | "reviewed_submissions">[];
+  const byMember = new Map(
+    (counts.data as Array<{ member_id: string; pending: number; reviewed: number }>).map((row) => [
+      row.member_id,
+      row,
+    ]),
+  );
+  return members.map((member) => ({
+    ...member,
+    pending_submissions: Number(byMember.get(member.member_id)?.pending ?? 0),
+    reviewed_submissions: Number(byMember.get(member.member_id)?.reviewed ?? 0),
+  }));
+}
+
+export async function createPrivateSubmission(ctx: PinContext, input: SubmissionInput) {
+  const role = await roleFor(ctx, "overview");
+  if (role !== "member") throw new Error("Only a team member can submit to the Founder.");
+  // Use the authenticated account; do not accept ownership, status or timestamps from the form.
+  const { error } = await db().from("workspace_founder_submissions").insert({
+    member_id: ctx.userId,
+    category: input.category,
+    title: input.title,
+    details: input.details,
+  });
+  if (error) failed("save private submission");
+}
+
+export async function listPrivateSubmissions(ctx: PinContext, input: InboxInput) {
+  await roleFor(ctx, "team-work", true);
+  const start = input.page * submissionPageSize;
+  let query = db()
+    .from("workspace_founder_submissions")
+    .select("id,member_id,category,title,details,created_at,reviewed_at");
+  if (input.filter === "pending") query = query.is("reviewed_at", null);
+  if (input.filter === "reviewed") query = query.not("reviewed_at", "is", null);
+  const { data, error } = await query
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(start, start + submissionPageSize);
+  if (error) failed("read private inbox");
+  const visible = (data as Array<Omit<Submission, "memberName">>).slice(0, submissionPageSize);
+  const ids = [...new Set(visible.flatMap((row) => (row.member_id ? [row.member_id] : [])))];
+  const names = new Map<string, string>();
+  if (ids.length) {
+    const { data: profiles, error: profileError } = await supabaseAdmin
+      .from("profiles")
+      .select("id,full_name,email")
+      .in("id", ids);
+    if (profileError) failed("read submission authors");
+    for (const profile of profiles)
+      names.set(profile.id, profile.full_name?.trim() || profile.email || "Team member");
+  }
+  return {
+    hasNext: data.length > submissionPageSize,
+    entries: visible.map((row): Submission => ({
+      ...row,
+      memberName: row.member_id
+        ? (names.get(row.member_id) ?? "Team member")
+        : "Former team member",
+    })),
+  };
+}
+
+export async function reviewPrivateSubmission(ctx: PinContext, id: string) {
+  await roleFor(ctx, "team");
+  const { error } = await db()
+    .from("workspace_founder_submissions")
+    .update({ reviewed_at: new Date().toISOString() })
+    .eq("id", id)
+    .is("reviewed_at", null);
+  if (error) failed("review private submission");
 }
 
 export async function updateItem(ctx: PinContext, input: UpdateItem) {
