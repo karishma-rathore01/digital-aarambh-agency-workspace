@@ -52,7 +52,6 @@ const actions = {
   tasks: "Add task",
   calendar: "Plan content",
   shoots: "Schedule shoot",
-  meetings: "Schedule meeting",
   attendance: "Record attendance",
   "team-work": "",
 };
@@ -63,7 +62,6 @@ const choices = {
   calendar: contentStatuses,
   team: [],
   shoots: scheduleStatuses,
-  meetings: scheduleStatuses,
   attendance: [],
   "team-work": [],
 } as const;
@@ -76,7 +74,7 @@ const labels: Record<string, string> = {
 const label = (value: string) => labels[value] ?? value.charAt(0).toUpperCase() + value.slice(1);
 const message = (error: unknown) => (error instanceof Error ? error.message : "Please try again.");
 const chooseClass =
-  "h-9 w-full rounded-md border bg-background px-2 text-sm focus-visible:ring-2 focus-visible:ring-ring";
+  "min-h-11 w-full min-w-0 rounded-md border bg-background px-2 text-base sm:text-sm focus-visible:ring-2 focus-visible:ring-ring";
 
 export function WorkspaceModule({ module }: { module: Module }) {
   const role = useWorkspaceRole();
@@ -84,6 +82,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const permitted = role === "founder" || (role === "member" && isShared(module));
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [open, setOpen] = useState(false);
+  const [clientSearch, setClientSearch] = useState("");
   const [showFestivals, setShowFestivals] = useState(true);
   const [plannedFestival, setPlannedFestival] = useState<Festival | null>(null);
   const [validation, setValidation] = useState("");
@@ -114,6 +113,15 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const assignment = useMutation({ mutationFn: assign, onSuccess: refresh });
   const meta = moduleMeta[module];
   const data = query.data;
+  const needle = clientSearch.trim().toLowerCase();
+  const visibleItems =
+    module === "clients" && needle
+      ? (data?.items ?? []).filter((item) =>
+          [item.title, item.detail, item.status].some((value) =>
+            value?.toLowerCase().includes(needle),
+          ),
+        )
+      : (data?.items ?? []);
   const canCreate = data && (data.role === "founder" || memberCanCreate(module));
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -270,8 +278,8 @@ export function WorkspaceModule({ module }: { module: Module }) {
     );
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-8 md:px-8">
-      <header className="flex flex-wrap items-end justify-between gap-4 rounded-3xl border bg-gradient-warm p-6 md:p-8">
+    <div className="mx-auto w-full max-w-7xl space-y-4 px-3 py-5 sm:space-y-6 sm:px-5 md:py-8 xl:px-8">
+      <header className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border bg-gradient-warm p-4 sm:rounded-3xl sm:p-6 xl:p-8">
         <div>
           <p className="eyebrow text-primary">
             {role === "founder"
@@ -280,7 +288,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
                 ? "Agency directory"
                 : "My workspace"}
           </p>
-          <h1 className="mt-2 text-4xl font-semibold">{meta.label}</h1>
+          <h1 className="mt-2 text-3xl font-semibold sm:text-4xl">{meta.label}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{meta.description}</p>
         </div>
         {canCreate && (
@@ -291,6 +299,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
               setPlannedFestival(null);
               setOpen(!open);
             }}
+            className="min-h-11 w-full sm:w-auto"
             aria-expanded={open}
           >
             <Plus className="size-4" />
@@ -299,7 +308,10 @@ export function WorkspaceModule({ module }: { module: Module }) {
         )}
       </header>
       {data && canCreate && open && (
-        <form onSubmit={submit} className="space-y-4 rounded-2xl border bg-card p-5 shadow-card">
+        <form
+          onSubmit={submit}
+          className="space-y-4 rounded-2xl border bg-card p-4 shadow-card sm:p-5"
+        >
           <h2 className="text-xl font-semibold">{actions[module]}</h2>
           {plannedFestival && (
             <p className="text-sm text-muted-foreground">
@@ -338,7 +350,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
       )}
       {(module === "calendar" || module === "attendance") && (
         <div className="space-y-3 rounded-xl border bg-card p-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <Button
               variant="outline"
               onClick={() => setMonth((value) => addMonths(value, -1))}
@@ -346,7 +358,9 @@ export function WorkspaceModule({ module }: { module: Module }) {
             >
               <ChevronLeft />
             </Button>
-            <h2 className="text-xl font-semibold">{format(month, "MMMM yyyy")}</h2>
+            <h2 className="text-center text-lg font-semibold sm:text-xl">
+              {format(month, "MMMM yyyy")}
+            </h2>
             <Button
               variant="outline"
               onClick={() => setMonth((value) => addMonths(value, 1))}
@@ -426,18 +440,38 @@ export function WorkspaceModule({ module }: { module: Module }) {
           renderItem={renderItem}
         />
       )}
+      {data && module === "clients" && data.items.length > 0 && (
+        <div className="space-y-2 rounded-xl border bg-card p-4 sm:max-w-lg">
+          <Label htmlFor="client-directory-search">Find a client</Label>
+          <Input
+            id="client-directory-search"
+            type="search"
+            className="min-h-11"
+            placeholder="Search by name, location or status"
+            value={clientSearch}
+            onChange={(event) => setClientSearch(event.target.value)}
+          />
+          <p className="text-xs text-muted-foreground" role="status">
+            {visibleItems.length} of {data.items.length} clients
+          </p>
+        </div>
+      )}
       {data &&
         module !== "calendar" &&
         module !== "pipeline" &&
-        (data.items.length ? (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {data.items.map(renderItem)}
+        (visibleItems.length ? (
+          <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+            {visibleItems.map(renderItem)}
           </div>
         ) : (
           <p className="rounded-xl border border-dashed bg-card p-6 text-muted-foreground">
-            {role === "member"
-              ? "Nothing assigned to you yet."
-              : "No records yet. Use the button above to add the first one."}
+            {module === "clients" && needle
+              ? "No clients match your search."
+              : module === "clients" && role === "member"
+                ? "No clients available yet."
+                : role === "member"
+                  ? "Nothing assigned to you yet."
+                  : "No records yet. Use the button above to add the first one."}
           </p>
         ))}
     </div>
@@ -460,7 +494,7 @@ function Fields({
     required = false,
     defaultValue?: string,
   ) => (
-    <div className="space-y-1" key={name}>
+    <div className="min-w-0 space-y-1" key={name}>
       <Label htmlFor={name}>{title}</Label>
       <Input id={name} name={name} type={type} required={required} defaultValue={defaultValue} />
     </div>
@@ -473,7 +507,7 @@ function Fields({
     required = false,
     defaultValue?: string,
   ) => (
-    <div className="space-y-1" key={name}>
+    <div className="min-w-0 space-y-1" key={name}>
       <Label htmlFor={name}>{title}</Label>
       <select
         className={chooseClass}
@@ -530,17 +564,15 @@ function Fields({
       )}
       {isSchedule(module) && (
         <>
-          {field("title", module === "shoots" ? "Shoot title" : "Meeting title", "text", true)}
+          {field("title", "Shoot title", "text", true)}
           {field("scheduled_on", "Date", "date", true)}
           {field("starts_at", "Start time (IST)", "time")}
-          {field("location", "Location or meeting link")}
+          {field("location", "Shoot location")}
           {select("client_id", "Client", data.clients, "No client")}
           {data.role === "founder" &&
             select("assignee_id", "Assigned to", data.people, "Unassigned")}
           <div className="space-y-1 sm:col-span-2">
-            <Label htmlFor="notes">
-              {module === "shoots" ? "Shoot requirements / notes" : "Meeting notes"}
-            </Label>
+            <Label htmlFor="notes">Shoot requirements / notes</Label>
             <textarea
               id="notes"
               name="notes"
@@ -615,65 +647,100 @@ function Month({
   const offset = (month.getDay() + 6) % 7;
   const length = endOfMonth(month).getDate();
   const today = format(new Date(), "yyyy-MM-dd");
-  return (
-    <div className="overflow-x-auto rounded-2xl border bg-card">
-      <div className="grid min-w-[58rem] grid-cols-7 gap-px bg-border">
-        {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((weekday) => (
-          <div key={weekday} className="bg-secondary p-2 text-center text-xs font-semibold">
-            {weekday}
+  const monthId = format(month, "yyyy-MM");
+  const days = Array.from({ length }, (_, index) => {
+    const number = index + 1;
+    const date = `${monthId}-${String(number).padStart(2, "0")}`;
+    return {
+      number,
+      date,
+      label: format(new Date(month.getFullYear(), month.getMonth(), number), "EEE, d MMM"),
+      items: items.filter((item) => item.date === date),
+      festivals: festivals.filter((festival) => festival.date === date),
+    };
+  });
+  const agenda = days.filter((day) => day.items.length || day.festivals.length);
+  const contents = (day: (typeof days)[number]) => (
+    <>
+      {day.festivals.map((festival) => (
+        <div
+          key={festival.name}
+          className="min-w-0 space-y-1 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs"
+        >
+          <div className="flex items-start gap-2">
+            <Sparkles className="mt-0.5 size-3 shrink-0 text-primary" aria-hidden="true" />
+            <strong className="break-words text-primary">{festival.name}</strong>
           </div>
-        ))}
-        {Array.from({ length: Math.ceil((offset + length) / 7) * 7 }, (_, index) => {
-          const day = index - offset + 1;
-          if (day < 1 || day > length)
-            return <div key={index} className="min-h-24 bg-muted" aria-hidden />;
-          const date = `${format(month, "yyyy-MM")}-${String(day).padStart(2, "0")}`;
-          return (
-            <section key={index} aria-label={date} className="min-h-24 space-y-2 bg-background p-2">
-              <span
-                className={`inline-grid size-6 place-items-center rounded-full text-xs ${date === today ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
-              >
-                {day}
-              </span>
-              {festivals
-                .filter((festival) => festival.date === date)
-                .map((festival) => (
-                  <div
-                    key={festival.name}
-                    className="rounded-md border border-primary/20 bg-primary/5 px-2 py-1.5 text-xs"
-                  >
-                    <div className="flex items-start gap-1">
-                      <Sparkles
-                        className="mt-0.5 size-3 shrink-0 text-primary"
-                        aria-hidden="true"
-                      />
-                      <strong className="break-words text-primary">{festival.name}</strong>
-                    </div>
-                    {(festival.region === "Chhattisgarh" || festival.note) && (
-                      <p className="mt-1 text-muted-foreground">
-                        {festival.region === "Chhattisgarh" && (
-                          <span className="block">Chhattisgarh</span>
-                        )}
-                        {festival.note && <span className="block">{festival.note}</span>}
-                      </p>
-                    )}
-                    {onPlan && (
-                      <button
-                        type="button"
-                        aria-label={`Plan content for ${festival.name}`}
-                        className="mt-1 text-primary underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring"
-                        onClick={() => onPlan(festival)}
-                      >
-                        Plan post
-                      </button>
-                    )}
-                  </div>
-                ))}
-              {items.filter((item) => item.date === date).map(renderItem)}
+          {festival.region === "Chhattisgarh" && (
+            <p className="text-muted-foreground">Chhattisgarh</p>
+          )}
+          {festival.note && <p className="break-words text-muted-foreground">{festival.note}</p>}
+          {onPlan && (
+            <button
+              type="button"
+              aria-label={`Plan content for ${festival.name}`}
+              className="min-h-9 text-primary underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => onPlan(festival)}
+            >
+              Plan post
+            </button>
+          )}
+        </div>
+      ))}
+      {day.items.map(renderItem)}
+    </>
+  );
+  return (
+    <div className="@container min-w-0">
+      <section aria-label="Calendar agenda" className="space-y-3 @min-[59rem]:hidden">
+        {agenda.length ? (
+          agenda.map((day) => (
+            <section key={day.date} className="rounded-xl border bg-secondary/45 p-3 sm:p-4">
+              <h3 className="mb-2 text-sm font-semibold">
+                {day.label}
+                {day.date === today && <span className="ml-2 text-primary">Today</span>}
+              </h3>
+              <div className="grid gap-2 sm:grid-cols-2">{contents(day)}</div>
             </section>
-          );
-        })}
-      </div>
+          ))
+        ) : (
+          <p className="rounded-xl border border-dashed bg-card p-5 text-sm text-muted-foreground">
+            No content or key dates this month.
+          </p>
+        )}
+      </section>
+      <section
+        aria-label="Calendar month grid"
+        className="hidden overflow-hidden rounded-2xl border bg-card @min-[59rem]:block"
+      >
+        <div className="grid grid-cols-7 gap-px bg-border">
+          {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((weekday) => (
+            <div key={weekday} className="bg-secondary p-2 text-center text-xs font-semibold">
+              {weekday}
+            </div>
+          ))}
+          {Array.from({ length: offset }, (_, index) => (
+            <div key={`before-${index}`} className="min-h-24 bg-muted" aria-hidden />
+          ))}
+          {days.map((day) => (
+            <section
+              key={day.date}
+              aria-label={day.label}
+              className="min-h-24 min-w-0 space-y-2 bg-background p-2"
+            >
+              <span
+                className={`inline-grid size-6 place-items-center rounded-full text-xs ${day.date === today ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+              >
+                {day.number}
+              </span>
+              {contents(day)}
+            </section>
+          ))}
+          {Array.from({ length: (7 - ((offset + length) % 7)) % 7 }, (_, index) => (
+            <div key={`after-${index}`} className="min-h-24 bg-muted" aria-hidden />
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

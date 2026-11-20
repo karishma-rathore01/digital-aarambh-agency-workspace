@@ -9,11 +9,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <FounderPinGate>
       <SidebarProvider>
-        <div className="flex min-h-svh w-full">
+        <div className="flex min-h-svh w-full min-w-0">
           <AppSidebar />
-          <SidebarInset>
+          <SidebarInset className="min-w-0">
             <AppHeader title="Workspace" />
-            <div className="flex-1">{children}</div>
+            <div className="min-w-0 flex-1">{children}</div>
           </SidebarInset>
         </div>
       </SidebarProvider>

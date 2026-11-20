@@ -2,7 +2,7 @@ import { moduleMeta } from "@/components/workspace/module-meta";
 import { useWorkspaceRole } from "@/components/workspace/workspace-role";
 import { isShared, modules } from "@/lib/workspace-mvp";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { LayoutDashboard, Sparkles } from "lucide-react";
+import { LayoutDashboard, Sparkles, X } from "lucide-react";
 
 import {
   Sidebar,
@@ -16,27 +16,43 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  useSidebar,
 } from "@/components/ui/sidebar";
+import { Button } from "@/components/ui/button";
 import { BrandMark } from "./brand-mark";
 
 const mainNav = [{ title: "Overview", url: "/", icon: LayoutDashboard }] as const;
 
 export function AppSidebar() {
   const role = useWorkspaceRole();
+  const { setOpenMobile, isMobile } = useSidebar();
+  const closeMobile = () => {
+    if (isMobile) setOpenMobile(false);
+  };
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader className="px-3 py-4 group-data-[collapsible=icon]:px-2">
-        <Link to="/" className="flex items-center gap-3 overflow-hidden">
+      <SidebarHeader className="flex-row items-center justify-between gap-2 px-3 py-4 group-data-[collapsible=icon]:px-2">
+        <Link to="/" onClick={closeMobile} className="flex items-center gap-3 overflow-hidden">
           <BrandMark />
           <div className="flex min-w-0 flex-col leading-tight group-data-[collapsible=icon]:hidden">
             <span className="truncate font-display text-base font-semibold text-sidebar-foreground">
-              Digital Aarambh
+              Digitial Aarambh
             </span>
             <span className="truncate text-xs text-sidebar-muted">Agency Workspace</span>
           </div>
         </Link>
+        {isMobile && (
+          <Button
+            variant="ghost"
+            aria-label="Close navigation"
+            className="size-11 shrink-0 text-sidebar-foreground hover:bg-sidebar-accent"
+            onClick={closeMobile}
+          >
+            <X />
+          </Button>
+        )}
       </SidebarHeader>
 
       <SidebarContent className="px-1">
@@ -52,9 +68,13 @@ export function AppSidebar() {
                       asChild
                       isActive={active}
                       tooltip={item.title}
-                      className="h-9 data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground"
+                      className="h-11 lg:h-9 data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground"
                     >
-                      <Link to={item.url}>
+                      <Link
+                        to={item.url}
+                        onClick={closeMobile}
+                        aria-current={active ? "page" : undefined}
+                      >
                         <item.icon />
                         <span>{item.title}</span>
                       </Link>
@@ -79,9 +99,15 @@ export function AppSidebar() {
                       <SidebarMenuButton
                         asChild
                         tooltip={label}
+                        className="h-11 lg:h-9"
                         isActive={pathname === `/ops/${module}`}
                       >
-                        <Link to="/ops/$module" params={{ module }}>
+                        <Link
+                          to="/ops/$module"
+                          params={{ module }}
+                          onClick={closeMobile}
+                          aria-current={pathname === `/ops/${module}` ? "page" : undefined}
+                        >
                           <Icon />
                           <span>{label}</span>
                         </Link>

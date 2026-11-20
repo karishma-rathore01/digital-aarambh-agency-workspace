@@ -15,8 +15,11 @@ export function AppHeader({ title }: { title?: string }) {
   const signOut = useSignOut();
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-3 border-b bg-background/85 px-4 backdrop-blur-md md:px-6">
-      <SidebarTrigger className="-ml-1 text-foreground hover:bg-secondary" />
+    <header className="sticky top-0 z-20 flex min-h-14 shrink-0 items-center gap-2 sm:min-h-16 sm:gap-3 border-b bg-background/85 px-4 backdrop-blur-md md:px-6">
+      <SidebarTrigger
+        className="-ml-2 size-11 shrink-0 text-foreground hover:bg-secondary"
+        aria-label="Toggle navigation"
+      />
       <Separator orientation="vertical" className="h-5" />
       <span className="truncate font-display text-base font-semibold">{title}</span>
 
@@ -24,7 +27,13 @@ export function AppHeader({ title }: { title?: string }) {
         <CalendarDays className="size-3.5 text-primary" />
         <span className="min-w-32">{today}</span>
       </div>
-      <Button variant="ghost" size="sm" onClick={signOut} className="ml-auto sm:ml-0">
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label="Sign out"
+        onClick={signOut}
+        className="ml-auto h-11 min-w-11 shrink-0 sm:ml-0"
+      >
         <LogOut className="size-4" />
         <span className="hidden sm:inline">Sign out</span>
       </Button>

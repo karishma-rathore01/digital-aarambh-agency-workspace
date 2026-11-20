@@ -42,7 +42,6 @@ const tables = {
   tasks: "workspace_tasks",
   calendar: "workspace_content",
   shoots: "workspace_schedule",
-  meetings: "workspace_schedule",
 } as const;
 
 function failed(operation: string): never {

@@ -17,10 +17,10 @@ function Index() {
   const founder = role === "founder";
   const { user } = getRouteApi("/_authenticated").useRouteContext();
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-8 px-4 py-8 md:px-8 md:py-12">
-      <section className="rounded-3xl border bg-gradient-warm p-8 shadow-card md:p-12">
+    <div className="mx-auto w-full max-w-6xl space-y-5 px-3 py-5 sm:space-y-7 sm:px-5 md:py-8 xl:px-8">
+      <section className="rounded-2xl border bg-gradient-warm p-5 shadow-card sm:rounded-3xl sm:p-8">
         <p className="eyebrow text-primary">Digitial Aarambh · Agency Workspace</p>
-        <h1 className="mt-3 text-4xl font-semibold md:text-5xl">
+        <h1 className="mt-3 text-3xl font-semibold sm:text-4xl xl:text-5xl">
           {founder ? "Founder Dashboard" : "Team Dashboard"}
         </h1>
         <p className="mt-4 max-w-xl text-muted-foreground">
@@ -36,8 +36,7 @@ function Index() {
         role === "member" && <OfficeAttendance memberId={user.id} />
       )}
       {founder ? <FounderInbox /> : <SubmitToFounder />}
-      {founder && <TeamWorkDashboard />}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Workspace modules">
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Workspace modules">
         {modules
           .filter((module) => founder || isShared(module))
           .map((module) => {
@@ -47,7 +46,7 @@ function Index() {
                 to="/ops/$module"
                 params={{ module }}
                 key={module}
-                className="rounded-2xl border bg-card p-6 shadow-card transition hover:border-primary focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded-2xl border bg-card p-4 shadow-card sm:p-5 transition hover:border-primary focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <div className="flex justify-between text-primary">
                   <meta.icon className="size-5" />
@@ -59,6 +58,7 @@ function Index() {
             );
           })}
       </section>
+      {founder && <TeamWorkDashboard />}
     </div>
   );
 }

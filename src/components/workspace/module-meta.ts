@@ -5,7 +5,6 @@ import {
   KanbanSquare,
   UsersRound,
   Video,
-  CalendarClock,
   ClipboardCheck,
   ChartNoAxesColumn,
 } from "lucide-react";
@@ -41,11 +40,6 @@ export const moduleMeta = {
     label: "Shoots",
     description: "Plan production dates, locations and shoot requirements.",
     icon: Video,
-  },
-  meetings: {
-    label: "Meetings",
-    description: "Schedule meetings and keep notes with each booking.",
-    icon: CalendarClock,
   },
   attendance: {
     label: "Attendance",

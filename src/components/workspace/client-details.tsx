@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { FileText, Pencil, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { getWorkspaceClient, updateWorkspaceClientNotes } from "@/lib/workspace-mvp.functions";
+import { clientNotesLimit } from "@/lib/workspace-mvp";
 
 export function ClientDetails({
   id,
@@ -24,7 +26,6 @@ export function ClientDetails({
 }) {
   const [open, setOpen] = useState(false);
   const list = useServerFn(getWorkspaceClient);
-  const save = useServerFn(updateWorkspaceClientNotes);
   const client = useQueryClient();
   const key = ["workspace-mvp", "client-details", id, founder];
   const query = useQuery({
@@ -33,95 +34,188 @@ export function ClientDetails({
     enabled: open,
     retry: false,
   });
-  const mutation = useMutation({
-    mutationFn: save,
-    onSuccess: () => client.invalidateQueries({ queryKey: key }),
-  });
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    mutation.mutate({
-      data: { id, notes: String(new FormData(event.currentTarget).get("notes") ?? "") },
-    });
-  }
   const data = query.data;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button className="mt-3" size="sm" variant="outline" aria-label={`Open ${title} details`}>
-          View client
+        <Button
+          className="mt-3 min-h-11 w-full justify-start sm:w-auto"
+          variant="outline"
+          aria-label={`Open ${title} details and notes`}
+        >
+          <FileText aria-hidden="true" />
+          Details &amp; notes
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle className="break-words text-xl">{title}</DialogTitle>
           <DialogDescription>
             {data
               ? [data.client.category, data.client.location, data.client.status]
                   .filter(Boolean)
                   .join(" · ")
-              : "Graphics, shoots and shared client notes."}
+              : "Progress and working notes for this client."}
           </DialogDescription>
         </DialogHeader>
-        {query.isPending && <p role="status">Loading client progress…</p>}
-        {query.isError && <p role="alert">Could not load this client’s progress.</p>}
-        {data && (
+        {query.isPending && (
+          <p role="status" className="text-sm">
+            Loading client details…
+          </p>
+        )}
+        {query.isError && (
+          <div role="alert" className="space-y-2 text-sm text-destructive">
+            <p>Could not load this client’s details.</p>
+            <Button variant="outline" onClick={() => void query.refetch()}>
+              Try again
+            </Button>
+          </div>
+        )}
+        {data && open && (
           <>
-            <dl className="grid grid-cols-2 gap-3">
-              <div className="rounded-xl border bg-secondary/50 p-3">
-                <dt className="text-sm">Graphics completed</dt>
-                <dd className="text-2xl font-semibold">
-                  {data.graphicsCompleted} / {data.graphicsTotal}
-                </dd>
-              </div>
-              <div className="rounded-xl border bg-secondary/50 p-3">
-                <dt className="text-sm">Shoots completed</dt>
-                <dd className="text-2xl font-semibold">
-                  {data.shootsCompleted} / {data.shootsTotal}
-                </dd>
-              </div>
-            </dl>
-            <p className="text-xs text-muted-foreground">
-              Tagged graphics count as complete when approved or published. Cancelled shoots are
-              excluded.
-            </p>
-            {founder ? (
-              <form className="space-y-2" onSubmit={submit}>
-                <Label htmlFor={`client-notes-${id}`}>Shared client notes</Label>
-                <p className="text-xs text-muted-foreground">Visible to all workspace members.</p>
-                <textarea
-                  id={`client-notes-${id}`}
-                  name="notes"
-                  rows={4}
-                  maxLength={2000}
-                  className="w-full rounded-md border bg-background p-2 text-sm"
-                  defaultValue={data.client.workspace_notes ?? ""}
-                  onChange={() => mutation.reset()}
-                />
-                <Button type="submit" disabled={mutation.isPending}>
-                  Save notes
-                </Button>
-                {mutation.isSuccess && (
-                  <p role="status" className="text-sm">
-                    Notes saved.
-                  </p>
-                )}
-                {mutation.isError && (
-                  <p role="alert" className="text-sm text-destructive">
-                    Could not save notes.
-                  </p>
-                )}
-              </form>
-            ) : (
-              <div className="space-y-2">
-                <h3 className="text-sm font-semibold">Shared client notes</h3>
-                <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
-                  {data.client.workspace_notes || "No notes yet."}
-                </p>
-              </div>
-            )}
+            <ClientNotes
+              id={id}
+              founder={founder}
+              notes={data.client.workspace_notes ?? ""}
+              onSaved={(notes) =>
+                client.setQueryData(key, {
+                  ...data,
+                  client: { ...data.client, workspace_notes: notes },
+                })
+              }
+            />
+            <section className="space-y-2" aria-label="Client progress">
+              <h3 className="font-semibold">Client progress</h3>
+              <dl className="grid grid-cols-2 gap-2 sm:gap-3">
+                <div className="min-w-0 rounded-xl border bg-secondary/50 p-3">
+                  <dt className="text-xs sm:text-sm">Graphics completed</dt>
+                  <dd className="mt-1 text-xl font-semibold sm:text-2xl">
+                    {data.graphicsCompleted} / {data.graphicsTotal}
+                  </dd>
+                </div>
+                <div className="min-w-0 rounded-xl border bg-secondary/50 p-3">
+                  <dt className="text-xs sm:text-sm">Shoots completed</dt>
+                  <dd className="mt-1 text-xl font-semibold sm:text-2xl">
+                    {data.shootsCompleted} / {data.shootsTotal}
+                  </dd>
+                </div>
+              </dl>
+              <p className="text-xs text-muted-foreground">
+                Tagged graphics count as complete when approved or published. Cancelled shoots are
+                excluded.
+              </p>
+            </section>
           </>
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ClientNotes({
+  id,
+  founder,
+  notes,
+  onSaved,
+}: {
+  id: string;
+  founder: boolean;
+  notes: string;
+  onSaved: (notes: string) => void;
+}) {
+  const [draft, setDraft] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const persist = useServerFn(updateWorkspaceClientNotes);
+  const mutation = useMutation({
+    mutationFn: (value: string) => persist({ data: { id, notes: value } }),
+    onSuccess: (_result, value) => {
+      onSaved(value);
+      setEditing(false);
+      setSaved(true);
+    },
+  });
+  function startEdit() {
+    setDraft(notes);
+    setSaved(false);
+    mutation.reset();
+    setEditing(true);
+  }
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (draft.trim() !== notes) mutation.mutate(draft.trim());
+  }
+  return (
+    <section
+      aria-label="Client notes"
+      className="min-w-0 space-y-3 rounded-xl border bg-card p-3 sm:p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-base font-semibold">
+          <FileText className="size-4 text-primary" aria-hidden="true" /> Client notes
+        </h3>
+        {founder && !editing && (
+          <Button variant="outline" size="sm" className="min-h-11" onClick={startEdit}>
+            {notes ? <Pencil aria-hidden="true" /> : <Plus aria-hidden="true" />}
+            {notes ? "Edit notes" : "Add notes"}
+          </Button>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Visible to workspace members who can open this client. Only the Founder can make changes.
+      </p>
+      {editing ? (
+        <form className="space-y-3" onSubmit={submit}>
+          <div className="space-y-2">
+            <Label htmlFor={`client-notes-${id}`}>Extra client information</Label>
+            <textarea
+              id={`client-notes-${id}`}
+              rows={5}
+              maxLength={clientNotesLimit}
+              className="min-h-28 w-full rounded-md border bg-background p-3 text-base focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
+              placeholder="Add preferences, approval instructions or follow-up details."
+              value={draft}
+              disabled={mutation.isPending}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            <p className="text-right text-xs text-muted-foreground">
+              {draft.length} / {clientNotesLimit}
+            </p>
+          </div>
+          {mutation.isError && (
+            <p role="alert" className="text-sm text-destructive">
+              Could not save notes. Your draft is still here. Try again.
+            </p>
+          )}
+          <div className="grid grid-cols-2 gap-2 sm:flex">
+            <Button
+              type="submit"
+              className="min-h-11"
+              disabled={mutation.isPending || draft.trim() === notes}
+            >
+              {mutation.isPending ? "Saving…" : "Save notes"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              disabled={mutation.isPending}
+              onClick={() => setEditing(false)}
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <p className="whitespace-pre-wrap text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          {notes || "No notes yet."}
+        </p>
+      )}
+      {saved && (
+        <p role="status" className="text-sm font-medium">
+          Notes saved.
+        </p>
+      )}
+    </section>
   );
 }

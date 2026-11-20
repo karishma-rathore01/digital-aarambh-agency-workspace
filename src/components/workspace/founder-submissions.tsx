@@ -88,11 +88,13 @@ export function SubmitToFounder() {
                   className={field}
                   defaultValue="work_update"
                 >
-                  {Object.entries(submissionCategories).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
+                  {Object.entries(submissionCategories)
+                    .filter(([value]) => value !== "meeting")
+                    .map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
                 </select>
               </div>
               <div className="space-y-1">

@@ -7,7 +7,6 @@ export const modules = [
   "tasks",
   "calendar",
   "shoots",
-  "meetings",
   "attendance",
   "team-work",
 ] as const;
@@ -84,7 +83,6 @@ export const createSchema = z.discriminatedUnion("module", [
     assignee_id: id.optional(),
   }),
   z.object({ module: z.literal("shoots"), ...scheduleFields }),
-  z.object({ module: z.literal("meetings"), ...scheduleFields }),
   z.object({
     module: z.literal("attendance"),
     member_id: id,
@@ -117,7 +115,6 @@ export const updateSchema = z.discriminatedUnion("module", [
   z.object({ module: z.literal("tasks"), id, status: z.enum(taskStatuses) }),
   z.object({ module: z.literal("calendar"), id, status: z.enum(contentStatuses) }),
   z.object({ module: z.literal("shoots"), id, status: z.enum(scheduleStatuses) }),
-  z.object({ module: z.literal("meetings"), id, status: z.enum(scheduleStatuses) }),
 ]);
 
 export const listSchema = z.object({
@@ -166,8 +163,7 @@ export type WorkspaceView = {
 };
 export const isShared = (module: Module) => module !== "team" && module !== "team-work";
 export const memberCanCreate = (module: Module) => isShared(module) && module !== "attendance";
-export const isSchedule = (module: Module): module is "shoots" | "meetings" =>
-  module === "shoots" || module === "meetings";
+export const isSchedule = (module: Module): module is "shoots" => module === "shoots";
 export function monthBounds(month: string) {
   const year = Number(month.slice(0, 4));
   const n = Number(month.slice(5, 7));
@@ -188,7 +184,11 @@ export function canUpdateStatus(role: "founder" | "member", input: UpdateItem) {
 }
 
 export const specificClientSchema = z.object({ id });
-export const saveClientNotesSchema = z.object({ id, notes: z.string().trim().max(2000) });
+export const clientNotesLimit = 2000;
+export const saveClientNotesSchema = z.object({
+  id,
+  notes: z.string().trim().max(clientNotesLimit),
+});
 export const tagGraphicSchema = z.object({ id, is_graphic: z.boolean() });
 export const officeClockSchema = z.object({ action: z.enum(["in", "out"]) });
 export const weeklyWorkSchema = z.object({ weeksAgo: z.number().int().min(0).max(12) });

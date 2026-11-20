@@ -10,7 +10,7 @@ export const submissionCategories = {
 } as const;
 
 export const submissionSchema = z.object({
-  category: z.enum(["work_update", "client", "sales", "shoot", "meeting", "other"]),
+  category: z.enum(["work_update", "client", "sales", "shoot", "other"]),
   title: z.string().trim().min(1, "Enter a title.").max(160),
   details: z.string().trim().min(1, "Enter the submission details.").max(4000),
 });
@@ -24,7 +24,8 @@ export const reviewSchema = z.object({ id: z.string().uuid() });
 
 export type SubmissionInput = z.infer<typeof submissionSchema>;
 export type InboxInput = z.infer<typeof inboxSchema>;
-export type Submission = SubmissionInput & {
+export type Submission = Omit<SubmissionInput, "category"> & {
+  category: keyof typeof submissionCategories;
   id: string;
   member_id: string | null;
   created_at: string;

@@ -7,6 +7,8 @@ import {
   createSchema,
   listSchema,
   monthBounds,
+  moduleSchema,
+  updateSchema,
   resolveAttendanceTimes,
 } from "@/lib/workspace-mvp";
 
@@ -62,6 +64,25 @@ describe("workspace input rules", () => {
       false,
     );
     expect(createSchema.safeParse({ ...base, email: "not-an-email" }).success).toBe(false);
+  });
+
+  it("retires Meetings without changing the Shoots module", () => {
+    expect(moduleSchema.safeParse("meetings").success).toBe(false);
+    expect(moduleSchema.safeParse("shoots").success).toBe(true);
+    expect(
+      createSchema.safeParse({
+        module: "meetings",
+        title: "Old module",
+        scheduled_on: "2026-11-20",
+      }).success,
+    ).toBe(false);
+    expect(
+      updateSchema.safeParse({
+        module: "meetings",
+        id: "9b922878-f8bf-4d82-80c9-dc40d2038bde",
+        status: "completed",
+      }).success,
+    ).toBe(false);
   });
 
   it("validates dates and handles the December to January boundary", () => {
