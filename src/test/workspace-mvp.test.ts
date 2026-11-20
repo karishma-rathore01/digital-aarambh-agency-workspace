@@ -5,6 +5,7 @@ import {
   attendanceTimeEditSchema,
   canUpdateStatus,
   createSchema,
+  deleteWorkspaceRecordSchema,
   listSchema,
   monthBounds,
   moduleSchema,
@@ -23,6 +24,7 @@ vi.mock("@/lib/founder-pin.server", () => ({
 import {
   assignItem,
   correctAttendanceTimes,
+  deleteWorkspaceRecord,
   createPrivateSubmission,
   listPrivateSubmissions,
   reviewPrivateSubmission,
@@ -391,5 +393,47 @@ describe("Founder-only submissions", () => {
       "don't have access",
     );
     expect(api.from).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Founder-only record deletion", () => {
+  const id = "9b922878-f8bf-4d82-80c9-dc40d2038bde";
+  beforeEach(() => vi.resetAllMocks());
+
+  it("accepts only the enabled modules and a single record UUID", () => {
+    expect(deleteWorkspaceRecordSchema.safeParse({ module: "clients", id }).success).toBe(false);
+    expect(deleteWorkspaceRecordSchema.safeParse({ module: "pipeline", id: [id] }).success).toBe(
+      false,
+    );
+    expect(deleteWorkspaceRecordSchema.safeParse({ module: "attendance", id }).success).toBe(true);
+  });
+
+  it("rejects member requests and Founders without PIN before contacting the table", async () => {
+    await expect(deleteWorkspaceRecord(ctx("member"), { module: "pipeline", id })).rejects.toThrow(
+      "don't have access",
+    );
+    api.pin.mockRejectedValueOnce(new Error("PIN required"));
+    await expect(
+      deleteWorkspaceRecord(ctx("founder"), { module: "attendance", id }),
+    ).rejects.toThrow("PIN required");
+    expect(api.from).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["pipeline", "workspace_leads"],
+    ["attendance", "workspace_attendance"],
+  ] as const)("deletes one %s record by ID for a verified Founder", async (module, table) => {
+    const query = {
+      delete: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { id }, error: null }),
+    };
+    api.from.mockReturnValue(query);
+    await deleteWorkspaceRecord(ctx("founder"), { module, id });
+    expect(api.pin).toHaveBeenCalled();
+    expect(api.from).toHaveBeenCalledExactlyOnceWith(table);
+    expect(query.eq).toHaveBeenCalledExactlyOnceWith("id", id);
+    expect(query.delete).toHaveBeenCalledOnce();
   });
 });

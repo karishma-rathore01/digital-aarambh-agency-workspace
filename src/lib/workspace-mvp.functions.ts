@@ -4,6 +4,7 @@ import {
   assignmentSchema,
   attendanceTimeEditSchema,
   createSchema,
+  deleteWorkspaceRecordSchema,
   listSchema,
   officeClockSchema,
   officeNetworkSetupSchema,
@@ -132,4 +133,12 @@ export const correctWorkspaceAttendanceTimes = createServerFn({ method: "POST" }
   .handler(async ({ context, data }) => {
     const { correctAttendanceTimes } = await import("./workspace-mvp.server");
     await correctAttendanceTimes(context, data);
+  });
+
+export const removeWorkspaceRecord = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => deleteWorkspaceRecordSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { deleteWorkspaceRecord } = await import("./workspace-mvp.server");
+    await deleteWorkspaceRecord(context, data);
   });

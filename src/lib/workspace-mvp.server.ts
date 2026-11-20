@@ -18,6 +18,7 @@ import {
   monthBounds,
   resolveAttendanceTimes,
   type AttendanceTimeEdit,
+  type DeleteWorkspaceRecord,
   type Assignment,
   type Choice,
   type CreateItem,
@@ -632,4 +633,16 @@ export async function updateItem(ctx: PinContext, input: UpdateItem) {
   const { data, error } = await query.select("id").maybeSingle();
   if (error) failed("update item");
   if (!data) throw new Error("This item is unavailable or no longer editable.");
+}
+
+export async function deleteWorkspaceRecord(ctx: PinContext, input: DeleteWorkspaceRecord) {
+  await roleFor(ctx, "team");
+  const { data, error } = await db()
+    .from(input.module === "pipeline" ? "workspace_leads" : "workspace_attendance")
+    .delete()
+    .eq("id", input.id)
+    .select("id")
+    .maybeSingle();
+  if (error) failed("delete workspace record");
+  if (!data) throw new Error("This record was not found. Refresh the page and try again.");
 }

@@ -41,6 +41,7 @@ import { useWorkspaceRole } from "./workspace-role";
 import { ClientDetails } from "./client-details";
 import { OfficeAttendance } from "./office-attendance";
 import { AttendanceTimeEditor } from "./attendance-time-editor";
+import { DeleteRecordButton } from "./delete-record-button";
 import { getRouteApi } from "@tanstack/react-router";
 
 const accountRoute = getRouteApi("/_authenticated");
@@ -219,8 +220,14 @@ export function WorkspaceModule({ module }: { module: Module }) {
           </p>
         )}
         {module === "attendance" && isFounder && (
-          <div className="mt-3">
+          <div className="mt-3 flex flex-wrap gap-2">
             <AttendanceTimeEditor item={item} name={assignee || "Team member"} />
+            <DeleteRecordButton
+              module="attendance"
+              id={item.id}
+              name={assignee || "Team member"}
+              date={item.date}
+            />
           </div>
         )}
         {module === "calendar" && (
@@ -264,6 +271,11 @@ export function WorkspaceModule({ module }: { module: Module }) {
                 </option>
               ))}
             </select>
+          </div>
+        )}
+        {module === "pipeline" && isFounder && (
+          <div className="mt-3">
+            <DeleteRecordButton module="pipeline" id={item.id} name={item.title} />
           </div>
         )}
       </article>

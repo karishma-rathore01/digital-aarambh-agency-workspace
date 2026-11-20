@@ -11,6 +11,7 @@ import {
 } from "@/lib/workspace-mvp.functions";
 import { attendanceTime } from "@/lib/workspace-mvp";
 import { AttendanceTimeEditor } from "./attendance-time-editor";
+import { DeleteRecordButton } from "./delete-record-button";
 
 export function OfficeAttendance({ memberId }: { memberId: string }) {
   const client = useQueryClient();
@@ -186,13 +187,24 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
                 .filter(Boolean)
                 .join(" · ")}
             </span>
-            <AttendanceTimeEditor
-              item={item}
-              name={
-                query.data?.people.find((person) => person.id === item.assignee_id)?.name ??
-                "Team member"
-              }
-            />
+            <div className="flex flex-wrap gap-2">
+              <AttendanceTimeEditor
+                item={item}
+                name={
+                  query.data?.people.find((person) => person.id === item.assignee_id)?.name ??
+                  "Team member"
+                }
+              />
+              <DeleteRecordButton
+                module="attendance"
+                id={item.id}
+                name={
+                  query.data?.people.find((person) => person.id === item.assignee_id)?.name ??
+                  "Team member"
+                }
+                date={item.date}
+              />
+            </div>
           </li>
         ))}
       </ul>

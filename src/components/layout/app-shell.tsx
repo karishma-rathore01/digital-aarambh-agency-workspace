@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { FounderPinGate } from "@/components/auth/founder-pin-gate";
+import { Toaster } from "@/components/ui/sonner";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppHeader } from "./app-header";
 import { AppSidebar } from "./app-sidebar";
@@ -17,6 +18,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </SidebarInset>
         </div>
       </SidebarProvider>
+      <Toaster position="bottom-center" />
     </FounderPinGate>
   );
 }

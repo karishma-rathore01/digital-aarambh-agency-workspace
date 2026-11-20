@@ -240,3 +240,9 @@ export function resolveAttendanceTimes(
   }
   return { clock_in_at, clock_out_at };
 }
+
+export const deleteWorkspaceRecordSchema = z.object({
+  module: z.enum(["pipeline", "attendance"]),
+  id,
+});
+export type DeleteWorkspaceRecord = z.infer<typeof deleteWorkspaceRecordSchema>;
