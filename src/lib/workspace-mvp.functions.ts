@@ -4,6 +4,12 @@ import {
   assignmentSchema,
   createSchema,
   listSchema,
+  officeClockSchema,
+  officeNetworkSetupSchema,
+  saveClientNotesSchema,
+  specificClientSchema,
+  tagGraphicSchema,
+  weeklyWorkSchema,
   updateSchema,
   urgentCreateSchema,
   urgentResolveSchema,
@@ -66,7 +72,55 @@ export const resolveWorkspaceUrgent = createServerFn({ method: "POST" })
 
 export const listWorkspaceTeamWork = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .validator((value: unknown) => weeklyWorkSchema.parse(value))
+  .handler(async ({ context, data }) => {
     const { listTeamWork } = await import("./workspace-mvp.server");
-    return listTeamWork(context);
+    return listTeamWork(context, data.weeksAgo);
+  });
+
+export const syncOfficeClock = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => officeClockSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { officeClock } = await import("./workspace-mvp.server");
+    return officeClock(context, data.action);
+  });
+
+export const getWorkspaceClient = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => specificClientSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { clientDetails } = await import("./workspace-mvp.server");
+    return clientDetails(context, data.id);
+  });
+
+export const updateWorkspaceClientNotes = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => saveClientNotesSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { saveClientNotes } = await import("./workspace-mvp.server");
+    await saveClientNotes(context, data.id, data.notes);
+  });
+
+export const updateWorkspaceGraphicTag = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => tagGraphicSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { tagGraphic } = await import("./workspace-mvp.server");
+    await tagGraphic(context, data.id, data.is_graphic);
+  });
+
+export const listFounderAttendanceToday = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { listItems } = await import("./workspace-mvp.server");
+    return listItems(context, "attendance", undefined, true);
+  });
+
+export const configureOfficeNetwork = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => officeNetworkSetupSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { officeNetworkSetup } = await import("./workspace-mvp.server");
+    return officeNetworkSetup(context, data.enroll);
   });

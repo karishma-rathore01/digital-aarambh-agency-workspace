@@ -1,9 +1,12 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
+import { withOfficeNetwork } from "@/lib/office-network.server";
 import type { PinContext } from "@/lib/founder-pin.server";
 import { canUpdateStatus, createSchema, listSchema, monthBounds } from "@/lib/workspace-mvp";
 
-const api = vi.hoisted(() => ({ from: vi.fn(), pin: vi.fn(), pinStatus: vi.fn() }));
-vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from: api.from } }));
+const api = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), pin: vi.fn(), pinStatus: vi.fn() }));
+vi.mock("@/integrations/supabase/client.server", () => ({
+  supabaseAdmin: { from: api.from, rpc: api.rpc },
+}));
 vi.mock("@/lib/founder-pin.server", () => ({
   assertFounderPinSession: api.pin,
   loadFounderPinStatus: api.pinStatus,
@@ -16,6 +19,9 @@ import {
   createItem,
   listItems,
   listTeamWork,
+  officeClock,
+  officeNetworkSetup,
+  saveClientNotes,
   listUrgentNotices,
   publishUrgentNotice,
   updateItem,
@@ -130,16 +136,67 @@ describe("team operations permissions", () => {
     return q;
   }
 
-  it.each(["clients", "pipeline"] as const)("limits member %s to assigned rows", async (module) => {
-    const query = readQuery();
-    api.from.mockReturnValue(query);
-    expect(await listItems(ctx("member"), module)).toMatchObject({
-      role: "member",
-      items: [],
-      people: [],
-    });
-    expect(query.eq).toHaveBeenCalledWith("assignee_id", "my-account");
+  it("shares the client directory while keeping sales rows assigned", async () => {
+    const clients = readQuery();
+    const pipeline = readQuery();
+    api.from.mockReturnValueOnce(clients).mockReturnValueOnce(pipeline);
+    expect(await listItems(ctx("member"), "clients")).toMatchObject({ role: "member", items: [] });
+    expect(clients.eq).not.toHaveBeenCalled();
+    expect(clients.neq).toHaveBeenCalledWith("status", "archived");
+    await listItems(ctx("member"), "pipeline");
+    expect(pipeline.eq).toHaveBeenCalledWith("assignee_id", "my-account");
     expect(api.pin).not.toHaveBeenCalled();
+  });
+
+  it("rejects member access to the founder attendance snapshot and editing client notes", async () => {
+    await expect(listItems(ctx("member"), "attendance", undefined, true)).rejects.toThrow(
+      "don't have access",
+    );
+    await expect(officeNetworkSetup(ctx("member"), true)).rejects.toThrow("don't have access");
+    await expect(saveClientNotes(ctx("member"), "other", "not allowed")).rejects.toThrow(
+      "don't have access",
+    );
+    expect(api.from).not.toHaveBeenCalled();
+  });
+
+  it("does not write attendance off-network and reads only the current member's record", async () => {
+    const q = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+    };
+    api.from.mockReturnValue(q);
+    expect(await officeClock(ctx("member"), "out")).toMatchObject({ today: null });
+    expect(api.rpc).not.toHaveBeenCalled();
+    expect(q.eq).toHaveBeenCalledWith("member_id", "my-account");
+  });
+
+  it("writes verified attendance using the authenticated member only", async () => {
+    const q = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { public_ip: "192.0.2.3" }, error: null }),
+    };
+    api.from.mockReturnValue(q);
+    api.rpc.mockReturnValue({
+      maybeSingle: async () => ({
+        data: { status: "present", notes: "not returned", clock_in_at: "time", clock_out_at: null },
+        error: null,
+      }),
+    });
+    const request = new Request("https://example.com", {
+      headers: { "cf-connecting-ip": "192.0.2.3" },
+    });
+    Object.assign(request, { cf: { colo: "BOM" } });
+    const result = await withOfficeNetwork(request, () => officeClock(ctx("member"), "in"));
+    expect(api.rpc).toHaveBeenCalledWith("workspace_office_clock", {
+      p_member: "my-account",
+      p_action: "in",
+    });
+    expect(result).toEqual({
+      network: "verified",
+      today: { status: "present", clock_in_at: "time", clock_out_at: null },
+    });
   });
 
   it("keeps attendance history scoped to the member", async () => {
@@ -164,7 +221,7 @@ describe("team operations permissions", () => {
     await expect(
       assignItem(ctx("member"), { module: "pipeline", id: "lead", assignee_id: "someone-else" }),
     ).rejects.toThrow("don't have access");
-    await expect(listTeamWork(ctx("member"))).rejects.toThrow("don't have access");
+    await expect(listTeamWork(ctx("member"), 0)).rejects.toThrow("don't have access");
     expect(api.from).not.toHaveBeenCalled();
   });
 
@@ -181,7 +238,7 @@ describe("team operations permissions", () => {
 
   it("background dashboard refresh does not extend the Founder's PIN session", async () => {
     api.pinStatus.mockResolvedValue({ role: "founder", verified: false });
-    await expect(listTeamWork(ctx("founder"))).rejects.toThrow("PIN verification required");
+    await expect(listTeamWork(ctx("founder"), 0)).rejects.toThrow("PIN verification required");
     expect(api.pinStatus).toHaveBeenCalled();
     expect(api.pin).not.toHaveBeenCalled();
     expect(api.from).not.toHaveBeenCalled();

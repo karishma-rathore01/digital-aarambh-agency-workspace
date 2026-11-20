@@ -1,3 +1,8 @@
+import {
+  currentOfficeCandidate,
+  officeNetworkFingerprint,
+  officeNetworkStatus,
+} from "./office-network.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
@@ -126,15 +131,16 @@ export async function listItems(
   ctx: PinContext,
   module: Module,
   month?: string,
+  todayOnly = false,
 ): Promise<WorkspaceView> {
-  const role = await roleFor(ctx, module);
+  const role = await roleFor(ctx, todayOnly ? "team-work" : module, todayOnly);
   const view: WorkspaceView = { role, items: [], clients: [], people: [] };
   if (module === "team-work") throw new Error("Open Team Work Dashboard from the workspace.");
   if (module === "clients") {
     let query = db()
       .from("clients")
       .select("id,business_name,category,location,status,joined_on,assignee_id");
-    if (role === "member") query = query.eq("assignee_id", ctx.userId).neq("status", "archived");
+    if (role === "member") query = query.neq("status", "archived");
     const { data, error } = await query.order("created_at", { ascending: false });
     if (error) failed("list clients");
     view.items = data.map((row) => ({
@@ -174,9 +180,12 @@ export async function listItems(
     return view;
   }
   if (module === "attendance") {
-    let query = db().from("workspace_attendance").select("id,member_id,work_date,status,notes");
+    let query = db()
+      .from("workspace_attendance")
+      .select("id,member_id,work_date,status,notes,clock_in_at,clock_out_at");
     if (role === "member") query = query.eq("member_id", ctx.userId);
-    if (month) {
+    if (todayOnly) query = query.eq("work_date", indiaDay.format(new Date()));
+    else if (month) {
       const [start, end] = monthBounds(month);
       query = query.gte("work_date", start).lt("work_date", end);
     }
@@ -189,6 +198,8 @@ export async function listItems(
       assignee_id: row.member_id,
       status: row.status,
       detail: row.notes,
+      clock_in_at: row.clock_in_at,
+      clock_out_at: row.clock_out_at,
     }));
     if (role === "founder") view.people = (await options()).people;
     return view;
@@ -229,7 +240,7 @@ export async function listItems(
   const isTask = module === "tasks";
   const columns = isTask
     ? "id,title,client_id,assignee_id,due_on,status"
-    : "id,title,client_id,assignee_id,scheduled_on,channel,status";
+    : "id,title,client_id,assignee_id,scheduled_on,channel,status,is_graphic";
   let query = db().from(tables[module]).select(columns);
   if (role === "member") query = query.eq("assignee_id", ctx.userId);
   if (!isTask && month) {
@@ -247,11 +258,13 @@ export async function listItems(
     due_on?: string | null;
     scheduled_on?: string;
     channel?: string;
+    is_graphic?: boolean;
   }>;
   view.items = assigned.map((row) => ({
     id: row.id,
     title: row.title,
     detail: row.channel ?? null,
+    is_graphic: row.is_graphic ?? false,
     status: row.status,
     date: (isTask ? row.due_on : row.scheduled_on) ?? null,
     client_id: row.client_id,
@@ -381,26 +394,138 @@ export async function resolveUrgentNotice(ctx: PinContext, id: string) {
   if (error) failed("resolve urgent work");
 }
 
-export async function listTeamWork(ctx: PinContext): Promise<TeamWork[]> {
+export async function listTeamWork(ctx: PinContext, weeksAgo: number): Promise<TeamWork[]> {
   await roleFor(ctx, "team-work", true);
+  const { data, error } = await db().rpc("workspace_weekly_team_work", { p_weeks_ago: weeksAgo });
+  if (error) failed("load team work");
+  return data as TeamWork[];
+}
+
+const indiaDay = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Kolkata",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+async function readOfficeNetwork(): Promise<string | null> {
+  const { data, error } = await db()
+    .from("workspace_office_network")
+    .select("public_ip")
+    .eq("singleton", true)
+    .maybeSingle();
+  if (error) failed("load office network");
+  return data ? (String(data.public_ip).split("/")[0] ?? null) : null;
+}
+
+export async function officeNetworkSetup(ctx: PinContext, enroll: boolean) {
+  await roleFor(ctx, "team-work", !enroll);
+  const candidate = currentOfficeCandidate();
+  if (enroll) {
+    const publicIp = officeNetworkFingerprint(candidate);
+    if (!publicIp)
+      throw new Error("This preview cannot verify the network. Open the app directly and retry.");
+    const { error } = await db()
+      .from("workspace_office_network")
+      .upsert({ singleton: true, public_ip: publicIp }, { onConflict: "singleton" });
+    if (error) failed("register office network");
+  }
+  return { network: officeNetworkStatus(await readOfficeNetwork()), canEnroll: Boolean(candidate) };
+}
+
+export async function officeClock(ctx: PinContext, action: "in" | "out") {
+  const role = await roleFor(ctx, "attendance", true);
+  if (role !== "member") throw new Error("Attendance check-in is for team members.");
+  const network = officeNetworkStatus(await readOfficeNetwork());
+  const table = db().from("workspace_attendance");
+  const result =
+    network === "verified"
+      ? await db()
+          .rpc("workspace_office_clock", { p_member: ctx.userId, p_action: action })
+          .maybeSingle()
+      : await table
+          .select("status,clock_in_at,clock_out_at")
+          .eq("member_id", ctx.userId)
+          .eq("work_date", indiaDay.format(new Date()))
+          .maybeSingle();
+  if (result.error) failed("load office attendance");
+  const today = result.data as {
+    status: string;
+    clock_in_at: string | null;
+    clock_out_at: string | null;
+  } | null;
+  return {
+    network,
+    today: today && {
+      status: today.status,
+      clock_in_at: today.clock_in_at,
+      clock_out_at: today.clock_out_at,
+    },
+  };
+}
+
+export async function clientDetails(ctx: PinContext, id: string) {
+  const role = await roleFor(ctx, "clients", true);
   const database = db();
-  const [work, counts] = await Promise.all([
-    database.rpc("workspace_team_work"),
-    database.rpc("workspace_submission_counts"),
+  let client = database
+    .from("clients")
+    .select("id,business_name,category,location,status,joined_on")
+    .eq("id", id);
+  if (role === "member") client = client.neq("status", "archived");
+  const { data, error } = await client.maybeSingle();
+  if (error) failed("load client");
+  if (!data) throw new Error("This client is unavailable.");
+  const graphics = () =>
+    database
+      .from("workspace_content")
+      .select("id", { count: "exact", head: true })
+      .eq("client_id", id)
+      .eq("is_graphic", true);
+  const shoots = () =>
+    database
+      .from("workspace_schedule")
+      .select("id", { count: "exact", head: true })
+      .eq("client_id", id)
+      .eq("kind", "shoots");
+  const [total, complete, shootTotal, shootCompleted, notes] = await Promise.all([
+    graphics(),
+    graphics().in("status", ["approved", "published"]),
+    shoots().neq("status", "cancelled"),
+    shoots().eq("status", "completed"),
+    database.from("workspace_client_notes").select("notes").eq("client_id", id).maybeSingle(),
   ]);
-  if (work.error || counts.error) failed("load team work");
-  const members = work.data as Omit<TeamWork, "pending_submissions" | "reviewed_submissions">[];
-  const byMember = new Map(
-    (counts.data as Array<{ member_id: string; pending: number; reviewed: number }>).map((row) => [
-      row.member_id,
-      row,
-    ]),
-  );
-  return members.map((member) => ({
-    ...member,
-    pending_submissions: Number(byMember.get(member.member_id)?.pending ?? 0),
-    reviewed_submissions: Number(byMember.get(member.member_id)?.reviewed ?? 0),
-  }));
+  if ([total, complete, shootTotal, shootCompleted, notes].some((entry) => entry.error))
+    failed("load client progress");
+  return {
+    client: {
+      category: data.category,
+      location: data.location,
+      status: data.status,
+      workspace_notes: notes.data?.notes as string | undefined,
+    },
+    graphicsTotal: total.count ?? 0,
+    graphicsCompleted: complete.count ?? 0,
+    shootsTotal: shootTotal.count ?? 0,
+    shootsCompleted: shootCompleted.count ?? 0,
+  };
+}
+
+export async function saveClientNotes(ctx: PinContext, id: string, notes: string) {
+  await roleFor(ctx, "team");
+  const { error } = await db()
+    .from("workspace_client_notes")
+    .upsert({ client_id: id, notes }, { onConflict: "client_id" });
+  if (error) failed("save client notes");
+}
+
+export async function tagGraphic(ctx: PinContext, id: string, isGraphic: boolean) {
+  const role = await roleFor(ctx, "calendar");
+  let query = db().from("workspace_content").update({ is_graphic: isGraphic }).eq("id", id);
+  if (role === "member")
+    query = query.eq("assignee_id", ctx.userId).in("status", ["planned", "in_review"]);
+  const { data, error } = await query.select("id").maybeSingle();
+  if (error) failed("save graphic type");
+  if (!data) throw new Error("This item is unavailable or no longer editable.");
 }
 
 export async function createPrivateSubmission(ctx: PinContext, input: SubmissionInput) {

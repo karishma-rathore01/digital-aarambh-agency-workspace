@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,10 +11,8 @@ import {
   publishWorkspaceUrgent,
   resolveWorkspaceUrgent,
 } from "@/lib/workspace-mvp.functions";
-import { urgentCreateSchema } from "@/lib/workspace-mvp";
+import { urgentCreateSchema, type TeamWork } from "@/lib/workspace-mvp";
 import { useWorkspaceRole } from "./workspace-role";
-
-const readable = (value: string) => value.replaceAll("_", " ");
 
 export function UrgentWork() {
   const role = useWorkspaceRole();
@@ -153,46 +151,85 @@ export function UrgentWork() {
   );
 }
 
-function CountChart({ title, bars }: { title: string; bars: Array<[string, number]> }) {
-  const max = Math.max(1, ...bars.map(([, count]) => Number(count)));
+const weekday = new Intl.DateTimeFormat("en-IN", { weekday: "short", timeZone: "UTC" });
+const shortDate = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+const indiaDay = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Kolkata",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function WeeklyGraph({ points }: { points: Array<{ date: string; count: number }> }) {
+  const max = Math.max(1, ...points.map((point) => Number(point.count)));
   return (
-    <figure className="min-w-0 space-y-2 rounded-lg border bg-card p-3">
-      <figcaption className="text-sm font-semibold">{title}</figcaption>
-      <dl className="space-y-2">
-        {bars.map(([label, count], index) => (
-          <div key={label}>
-            <div className="flex justify-between gap-2 text-xs">
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="font-semibold">{count}</dd>
-            </div>
-            <div aria-hidden="true" className="mt-1 h-2 overflow-hidden rounded-full bg-secondary">
+    <figure className="space-y-3">
+      <figcaption className="text-sm font-semibold">Tasks completed by day</figcaption>
+      <ul
+        className="grid grid-cols-7 gap-1 text-center text-xs"
+        aria-label="Daily completed task counts"
+      >
+        {points.map(({ date, count }) => (
+          <li key={date} className="space-y-1">
+            <span className="font-semibold">{count}</span>
+            <div
+              className="mx-auto flex h-12 max-w-7 items-end overflow-hidden rounded-sm bg-secondary"
+              aria-hidden="true"
+            >
               <div
-                className={
-                  index === 0
-                    ? "h-full rounded-full bg-primary"
-                    : "h-full rounded-full bg-foreground/65"
-                }
-                style={{ width: `${(100 * Number(count)) / max}%` }}
+                className="w-full rounded-sm bg-primary"
+                style={{ height: `${(100 * Number(count)) / max}%` }}
               />
             </div>
-          </div>
+            <span className="text-muted-foreground">{weekday.format(new Date(date))}</span>
+          </li>
         ))}
-      </dl>
+      </ul>
     </figure>
+  );
+}
+
+type Work = TeamWork["pending_work"];
+function PendingList({ items }: { items: Work }) {
+  const today = indiaDay.format(new Date());
+  return (
+    <ul className="divide-y">
+      {items.map((item) => (
+        <li
+          key={item.id}
+          className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 py-2 text-sm"
+        >
+          <span className="break-words font-medium">{item.title}</span>
+          <span className="text-xs text-muted-foreground">
+            {item.status === "in_progress" ? "In progress" : "Pending"}
+            {" · "}
+            {item.date ? `${item.date < today ? "Overdue" : "Due"} ${item.date}` : "No due date"}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
 export function TeamWorkDashboard() {
   const role = useWorkspaceRole();
   const list = useServerFn(listWorkspaceTeamWork);
+  const [weeksAgo, setWeeksAgo] = useState(0);
   const query = useQuery({
-    queryKey: ["workspace-mvp", "team-work"],
-    queryFn: () => list(),
+    queryKey: ["workspace-mvp", "team-work", weeksAgo],
+    queryFn: () => list({ data: { weeksAgo } }),
     enabled: role === "founder",
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
     retry: false,
   });
+  const points = query.data?.[0]?.completed_by_day;
+  const start = points?.[0]?.date;
+  const end = points?.at(-1)?.date;
   if (role !== "founder")
     return (
       <p role="alert" className="p-8 text-muted-foreground">
@@ -204,12 +241,39 @@ export function TeamWorkDashboard() {
       className="space-y-4 rounded-2xl border bg-card p-5 shadow-card md:p-6"
       aria-label="Team Work Dashboard"
     >
-      <div>
-        <p className="eyebrow text-primary">Founder only</p>
-        <h2 className="mt-2 text-2xl font-semibold">Team Work Dashboard</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Assigned work and upcoming commitments for every member.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="eyebrow text-primary">Founder only</p>
+          <h2 className="mt-2 text-2xl font-semibold">Team Work Dashboard</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Pending assignments and weekly task completions.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Previous week"
+            disabled={weeksAgo >= 12}
+            onClick={() => setWeeksAgo((n) => n + 1)}
+          >
+            <ChevronLeft />
+          </Button>
+          <span className="min-w-24 text-center text-sm">
+            {start && end
+              ? `${shortDate.format(new Date(start))} – ${shortDate.format(new Date(end))}`
+              : "Week"}
+          </span>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Next week"
+            disabled={weeksAgo === 0}
+            onClick={() => setWeeksAgo((n) => n - 1)}
+          >
+            <ChevronRight />
+          </Button>
+        </div>
       </div>
       {query.isPending && (
         <p role="status" className="text-sm text-muted-foreground">
@@ -231,56 +295,27 @@ export function TeamWorkDashboard() {
         {query.data?.map((member) => (
           <article
             key={member.member_id}
-            className="min-w-0 space-y-3 rounded-xl border bg-background p-4"
+            className="min-w-0 space-y-4 rounded-xl border bg-background p-4"
           >
             <h3 className="break-words text-lg font-semibold">{member.member_name}</h3>
-            <dl className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
-              {(
-                [
-                  ["Open tasks", member.open_tasks],
-                  ["Overdue tasks", member.overdue_tasks],
-                  ["Completed tasks", member.done_tasks],
-                  ["Unpublished content", member.planned_content],
-                  ["Upcoming shoots", member.upcoming_shoots],
-                  ["Upcoming meetings", member.upcoming_meetings],
-                ] as const
-              ).map(([label, count]) => (
-                <div key={label} className="rounded-lg bg-secondary/65 p-2">
-                  <dt>{label}</dt>
-                  <dd className="text-lg font-semibold text-foreground">{count}</dd>
-                </div>
-              ))}
-            </dl>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <CountChart
-                title="Assigned tasks · current status"
-                bars={[
-                  ["Completed", member.done_tasks],
-                  ["Open, not overdue", Math.max(0, member.open_tasks - member.overdue_tasks)],
-                  ["Overdue", member.overdue_tasks],
-                ]}
-              />
-              <CountChart
-                title="Private submissions · all time"
-                bars={[
-                  ["Pending review", member.pending_submissions],
-                  ["Reviewed", member.reviewed_submissions],
-                ]}
-              />
+            <WeeklyGraph points={member.completed_by_day} />
+            <div className="border-t pt-3">
+              <h4 className="text-sm font-semibold">
+                Pending assignments · {member.pending_work.length}
+              </h4>
+              {member.pending_work.length === 0 && (
+                <p className="mt-1 text-sm text-muted-foreground">Nothing pending.</p>
+              )}
+              <PendingList items={member.pending_work.slice(0, 3)} />
+              {member.pending_work.length > 3 && (
+                <details className="text-sm">
+                  <summary className="cursor-pointer py-1 text-primary">
+                    Show {member.pending_work.length - 3} more
+                  </summary>
+                  <PendingList items={member.pending_work.slice(3)} />
+                </details>
+              )}
             </div>
-            {member.recent_work.length > 0 && (
-              <ul className="divide-y">
-                {member.recent_work.map((item, i) => (
-                  <li key={i} className="break-words py-2 text-sm">
-                    <span className="font-medium">{item.title}</span>
-                    <p className="text-xs text-muted-foreground">
-                      {item.kind} · {readable(item.status)}
-                      {item.date && ` · ${item.date}`}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
           </article>
         ))}
       </div>

@@ -1,0 +1,189 @@
+import { useEffect } from "react";
+import { Link } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { Wifi } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  configureOfficeNetwork,
+  listFounderAttendanceToday,
+  syncOfficeClock,
+} from "@/lib/workspace-mvp.functions";
+import { attendanceTime } from "@/lib/workspace-mvp";
+
+export function OfficeAttendance({ memberId }: { memberId: string }) {
+  const client = useQueryClient();
+  const clock = useServerFn(syncOfficeClock);
+  const key = ["office-attendance", memberId];
+  const query = useQuery({
+    queryKey: key,
+    queryFn: () => clock({ data: { action: "in" } }),
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
+    refetchInterval: 30_000,
+    retry: false,
+  });
+  const checkout = useMutation({
+    mutationFn: () => clock({ data: { action: "out" } }),
+    onSuccess: async (data) => {
+      client.setQueryData(key, data);
+      await client.invalidateQueries({ queryKey: ["workspace-mvp", "member", "attendance"] });
+    },
+  });
+  const today = query.data?.today;
+  const network = query.data?.network;
+  const inAt = today?.clock_in_at;
+  useEffect(() => {
+    if (inAt)
+      void client.invalidateQueries({ queryKey: ["workspace-mvp", "member", "attendance"] });
+  }, [client, inAt]);
+  return (
+    <section className="space-y-3 rounded-2xl border bg-card p-5">
+      <h2 className="flex items-center gap-2 text-xl font-semibold">
+        <Wifi aria-hidden="true" className="size-5 text-primary" /> My attendance today
+      </h2>
+      <p role="status" className="text-sm text-muted-foreground">
+        {query.isError
+          ? "Unable to check attendance. Retry when you have a connection."
+          : network === "verified"
+            ? "Office network verified."
+            : network === "off_network"
+              ? "Connect to Airtel_bhav_0430 to clock in or out."
+              : network === "not_configured"
+                ? "Office network attendance has not been configured yet."
+                : "Checking office network…"}
+      </p>
+      {today && (
+        <p className="text-sm">
+          <span className="font-semibold capitalize">{today.status.replaceAll("_", " ")}</span>
+          {today.clock_in_at && ` · In ${attendanceTime(today.clock_in_at)}`}
+          {today.clock_out_at && ` · Out ${attendanceTime(today.clock_out_at)}`}
+        </p>
+      )}
+      {today?.clock_in_at && !today.clock_out_at && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={network !== "verified" || query.isError || checkout.isPending}
+          onClick={() => checkout.mutate()}
+        >
+          {checkout.isPending ? "Recording…" : "Clock out"}
+        </Button>
+      )}
+      {query.isError && (
+        <Button variant="outline" onClick={() => void query.refetch()}>
+          Retry
+        </Button>
+      )}
+      {checkout.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          Could not clock out. Please retry.
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function FounderAttendance({ founderId }: { founderId: string }) {
+  const list = useServerFn(listFounderAttendanceToday);
+  const setup = useServerFn(configureOfficeNetwork);
+  const client = useQueryClient();
+  const networkKey = ["office-attendance-setup", founderId];
+  const network = useQuery({
+    queryKey: networkKey,
+    queryFn: () => setup({ data: { enroll: false } }),
+    retry: false,
+  });
+  const enroll = useMutation({
+    mutationFn: () => setup({ data: { enroll: true } }),
+    onSuccess: (data) => client.setQueryData(networkKey, data),
+  });
+  const query = useQuery({
+    queryKey: ["workspace-mvp", "founder", "attendance-today", founderId],
+    queryFn: () => list(),
+    refetchInterval: 30_000,
+    retry: false,
+  });
+  return (
+    <section className="space-y-3 rounded-2xl border bg-card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xl font-semibold">Team attendance today</h2>
+        <Button asChild variant="outline" size="sm">
+          <Link to="/ops/$module" params={{ module: "attendance" }}>
+            Attendance history
+          </Link>
+        </Button>
+      </div>
+      <details className="rounded-lg border px-3 py-2 text-sm">
+        <summary className="cursor-pointer font-medium">Office network setup</summary>
+        <div className="space-y-2 py-2">
+          <p className="text-muted-foreground">
+            Before registering, connect to Airtel_bhav_0430 and turn off VPN. This saves the
+            network’s public IP, not its Wi-Fi name.
+          </p>
+          {network.data?.network === "verified" ? (
+            <p role="status" className="font-semibold">
+              This network is registered for attendance.
+            </p>
+          ) : (
+            <>
+              {network.data?.canEnroll === false && (
+                <p className="text-muted-foreground">
+                  Open the app directly to let the server verify your network.
+                </p>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!network.data?.canEnroll || enroll.isPending}
+                onClick={() => enroll.mutate()}
+              >
+                {network.data?.network === "off_network"
+                  ? "Replace registered office network"
+                  : "Register current network"}
+              </Button>
+            </>
+          )}
+          {(network.isError || enroll.isError) && (
+            <p role="alert" className="text-destructive">
+              Could not configure the network.
+            </p>
+          )}
+        </div>
+      </details>
+      {query.isPending && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading attendance…
+        </p>
+      )}
+      {query.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          Could not load attendance.
+        </p>
+      )}
+      {query.data?.items.length === 0 && (
+        <p className="text-sm text-muted-foreground">No attendance recorded today.</p>
+      )}
+      <ul className="divide-y">
+        {query.data?.items.map((item) => (
+          <li key={item.id} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2 text-sm">
+            <span className="font-medium">
+              {query.data?.people.find((person) => person.id === item.assignee_id)?.name ??
+                "Team member"}
+            </span>
+            <span className="capitalize text-muted-foreground">
+              {[
+                item.status?.replaceAll("_", " "),
+                item.clock_in_at && `In ${attendanceTime(item.clock_in_at)}`,
+                item.clock_out_at && `Out ${attendanceTime(item.clock_out_at)}`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

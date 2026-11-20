@@ -14,7 +14,7 @@ import type { Module } from "@/lib/workspace-mvp";
 export const moduleMeta = {
   clients: {
     label: "Clients",
-    description: "Manage active accounts and keep their contact details in one place.",
+    description: "See client graphics, shoots and shared notes.",
     icon: Building2,
   },
   pipeline: {
@@ -54,7 +54,7 @@ export const moduleMeta = {
   },
   "team-work": {
     label: "Team Work Dashboard",
-    description: "See each team member’s work and upcoming commitments.",
+    description: "See pending assignments and weekly completions by member.",
     icon: ChartNoAxesColumn,
   },
 } satisfies Record<Module, { label: string; description: string; icon: typeof Building2 }>;

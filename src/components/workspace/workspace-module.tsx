@@ -11,10 +11,12 @@ import {
   createWorkspaceItem,
   listWorkspace,
   updateWorkspaceItem,
+  updateWorkspaceGraphicTag,
 } from "@/lib/workspace-mvp.functions";
 import {
   assignmentSchema,
   attendanceStatuses,
+  attendanceTime,
   canUpdateStatus,
   categories,
   channels,
@@ -36,6 +38,11 @@ import {
 import { festivalSources, festivalsForMonth, type Festival } from "@/lib/workspace-festivals";
 import { moduleMeta } from "./module-meta";
 import { useWorkspaceRole } from "./workspace-role";
+import { ClientDetails } from "./client-details";
+import { OfficeAttendance } from "./office-attendance";
+import { getRouteApi } from "@tanstack/react-router";
+
+const accountRoute = getRouteApi("/_authenticated");
 
 const actions = {
   clients: "Add client",
@@ -72,6 +79,7 @@ const chooseClass =
 
 export function WorkspaceModule({ module }: { module: Module }) {
   const role = useWorkspaceRole();
+  const { user } = accountRoute.useRouteContext();
   const permitted = role === "founder" || (role === "member" && isShared(module));
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [open, setOpen] = useState(false);
@@ -83,6 +91,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const create = useServerFn(createWorkspaceItem);
   const update = useServerFn(updateWorkspaceItem);
   const assign = useServerFn(assignWorkspaceItem);
+  const tag = useServerFn(updateWorkspaceGraphicTag);
   const monthKey =
     module === "calendar" || module === "attendance" ? format(month, "yyyy-MM") : undefined;
   const query = useQuery({
@@ -100,6 +109,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
     },
   });
   const change = useMutation({ mutationFn: update, onSuccess: refresh });
+  const graphic = useMutation({ mutationFn: tag, onSuccess: refresh });
   const assignment = useMutation({ mutationFn: assign, onSuccess: refresh });
   const meta = moduleMeta[module];
   const data = query.data;
@@ -111,7 +121,9 @@ export function WorkspaceModule({ module }: { module: Module }) {
     const fields = [...new FormData(event.currentTarget).entries()].filter(([, value]) =>
       String(value).trim(),
     );
-    const parsed = createSchema.safeParse({ ...Object.fromEntries(fields), module });
+    const values: Record<string, unknown> = Object.fromEntries(fields);
+    if (module === "calendar") values["is_graphic"] = values["is_graphic"] === "on";
+    const parsed = createSchema.safeParse({ ...values, module });
     if (!parsed.success)
       return setValidation(parsed.error.issues[0]?.message ?? "Check the form fields.");
     add.mutate({ data: parsed.data });
@@ -184,6 +196,36 @@ export function WorkspaceModule({ module }: { module: Module }) {
               {label(item.status)}
             </span>
           ))}
+        {module === "clients" && (
+          <ClientDetails id={item.id} title={item.title} founder={isFounder} />
+        )}
+        {module === "attendance" && (item.clock_in_at || item.clock_out_at) && (
+          <p className="mt-2 text-sm">
+            {[
+              item.clock_in_at && `In ${attendanceTime(item.clock_in_at)}`,
+              item.clock_out_at && `Out ${attendanceTime(item.clock_out_at)}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        )}
+        {module === "calendar" && (
+          <label className="mt-3 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="accent-primary"
+              checked={item.is_graphic ?? false}
+              disabled={
+                graphic.isPending ||
+                (!isFounder && !["planned", "in_review"].includes(item.status ?? ""))
+              }
+              onChange={(event) =>
+                graphic.mutate({ data: { id: item.id, is_graphic: event.target.checked } })
+              }
+            />
+            Graphic
+          </label>
+        )}
         {isFounder && (module === "clients" || module === "pipeline") && (
           <div className="mt-3 space-y-1">
             <Label htmlFor={`assignment-${item.id}`}>Assigned to</Label>
@@ -226,7 +268,11 @@ export function WorkspaceModule({ module }: { module: Module }) {
       <header className="flex flex-wrap items-end justify-between gap-4 rounded-3xl border bg-gradient-warm p-6 md:p-8">
         <div>
           <p className="eyebrow text-primary">
-            {role === "founder" ? "Founder workspace" : "My assigned work"}
+            {role === "founder"
+              ? "Founder workspace"
+              : module === "clients"
+                ? "Agency directory"
+                : "My workspace"}
           </p>
           <h1 className="mt-2 text-4xl font-semibold">{meta.label}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{meta.description}</p>
@@ -273,10 +319,10 @@ export function WorkspaceModule({ module }: { module: Module }) {
           {message(assignment.error)}
         </p>
       )}
-      {module === "attendance" && (
-        <p className="rounded-xl border bg-card p-3 text-sm text-muted-foreground">
-          Founder-recorded attendance. Self check-in is not available until office network
-          verification is configured.
+      {module === "attendance" && role === "member" && <OfficeAttendance memberId={user.id} />}
+      {graphic.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {message(graphic.error)}
         </p>
       )}
       {change.isError && (
@@ -535,6 +581,10 @@ function Fields({
             <>
               {field("scheduled_on", "Scheduled date", "date", true, festival?.date)}
               {select("channel", "Channel", basic(channels), undefined, true, "instagram")}
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="is_graphic" className="accent-primary" /> Count as a
+                client graphic
+              </label>
             </>
           )}
         </>

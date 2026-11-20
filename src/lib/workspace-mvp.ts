@@ -107,6 +107,7 @@ export const createSchema = z.discriminatedUnion("module", [
     assignee_id: id.optional(),
     scheduled_on: date,
     channel: z.enum(channels),
+    is_graphic: z.boolean().optional(),
   }),
 ]);
 
@@ -138,15 +139,8 @@ export type UrgentNotice = { id: string; title: string; due_on: string | null };
 export type TeamWork = {
   member_id: string;
   member_name: string;
-  open_tasks: number;
-  overdue_tasks: number;
-  done_tasks: number;
-  planned_content: number;
-  upcoming_shoots: number;
-  upcoming_meetings: number;
-  pending_submissions: number;
-  reviewed_submissions: number;
-  recent_work: Array<{ kind: string; title: string; status: string; date: string | null }>;
+  pending_work: Array<{ id: string; title: string; status: string; date: string | null }>;
+  completed_by_day: Array<{ date: string; count: number }>;
 };
 export type CreateItem = z.infer<typeof createSchema>;
 export type UpdateItem = z.infer<typeof updateSchema>;
@@ -159,6 +153,9 @@ export type Item = {
   date?: string | null;
   client_id?: string | null;
   assignee_id?: string | null;
+  clock_in_at?: string | null;
+  clock_out_at?: string | null;
+  is_graphic?: boolean;
 };
 export type Choice = { id: string; name: string };
 export type WorkspaceView = {
@@ -189,3 +186,18 @@ export function canUpdateStatus(role: "founder" | "member", input: UpdateItem) {
     (input.module === "calendar" && (input.status === "planned" || input.status === "in_review"))
   );
 }
+
+export const specificClientSchema = z.object({ id });
+export const saveClientNotesSchema = z.object({ id, notes: z.string().trim().max(2000) });
+export const tagGraphicSchema = z.object({ id, is_graphic: z.boolean() });
+export const officeClockSchema = z.object({ action: z.enum(["in", "out"]) });
+export const weeklyWorkSchema = z.object({ weeksAgo: z.number().int().min(0).max(12) });
+
+export const officeNetworkSetupSchema = z.object({ enroll: z.boolean() });
+const attendanceClockFormat = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZoneName: "short",
+});
+export const attendanceTime = (value: string) => attendanceClockFormat.format(new Date(value));

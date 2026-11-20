@@ -1,5 +1,6 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, getRouteApi, Link } from "@tanstack/react-router";
 import { FounderInbox, SubmitToFounder } from "@/components/workspace/founder-submissions";
+import { FounderAttendance, OfficeAttendance } from "@/components/workspace/office-attendance";
 import { ArrowUpRight } from "lucide-react";
 import { TeamWorkDashboard, UrgentWork } from "@/components/workspace/team-operations-dashboard";
 import { moduleMeta } from "@/components/workspace/module-meta";
@@ -12,7 +13,9 @@ export const Route = createFileRoute("/_authenticated/")({
 });
 
 function Index() {
-  const founder = useWorkspaceRole() === "founder";
+  const role = useWorkspaceRole();
+  const founder = role === "founder";
+  const { user } = getRouteApi("/_authenticated").useRouteContext();
   return (
     <div className="mx-auto w-full max-w-6xl space-y-8 px-4 py-8 md:px-8 md:py-12">
       <section className="rounded-3xl border bg-gradient-warm p-8 shadow-card md:p-12">
@@ -27,6 +30,11 @@ function Index() {
         </p>
       </section>
       <UrgentWork />
+      {founder ? (
+        <FounderAttendance founderId={user.id} />
+      ) : (
+        role === "member" && <OfficeAttendance memberId={user.id} />
+      )}
       {founder ? <FounderInbox /> : <SubmitToFounder />}
       {founder && <TeamWorkDashboard />}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Workspace modules">
