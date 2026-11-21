@@ -5,5 +5,5 @@ export function validAccountName(value: string): boolean {
 }
 
 export function validAccountPassword(value: string): boolean {
-  return value.length >= 12;
+  return value.length >= 6;
 }
