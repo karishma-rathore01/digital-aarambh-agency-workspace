@@ -9,6 +9,7 @@ import {
   officeClockSchema,
   officeChallengeSchema,
   officeNetworkSetupSchema,
+  saveClientInformationSchema,
   saveClientNotesSchema,
   specificClientSchema,
   tagGraphicSchema,
@@ -95,6 +96,14 @@ export const getWorkspaceClient = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { clientDetails } = await import("./workspace-mvp.server");
     return clientDetails(context, data.id);
+  });
+
+export const updateWorkspaceClientInformation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => saveClientInformationSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { saveClientInformation } = await import("./workspace-mvp.server");
+    await saveClientInformation(context, data.id, data.information);
   });
 
 export const updateWorkspaceClientNotes = createServerFn({ method: "POST" })

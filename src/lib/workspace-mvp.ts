@@ -184,6 +184,11 @@ export function canUpdateStatus(role: "founder" | "member", input: UpdateItem) {
 }
 
 export const specificClientSchema = z.object({ id });
+export const clientInformationLimit = 4000;
+export const saveClientInformationSchema = z.object({
+  id,
+  information: z.string().trim().max(clientInformationLimit),
+});
 export const clientNotesLimit = 2000;
 export const saveClientNotesSchema = z.object({
   id,

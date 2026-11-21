@@ -533,7 +533,7 @@ export async function clientDetails(ctx: PinContext, id: string) {
     graphics().in("status", ["approved", "published"]),
     shoots().neq("status", "cancelled"),
     shoots().eq("status", "completed"),
-    database.from("workspace_client_notes").select("notes").eq("client_id", id).maybeSingle(),
+    database.from("workspace_client_notes").select("notes,info").eq("client_id", id).maybeSingle(),
   ]);
   if ([total, complete, shootTotal, shootCompleted, notes].some((entry) => entry.error))
     failed("load client progress");
@@ -543,12 +543,29 @@ export async function clientDetails(ctx: PinContext, id: string) {
       location: data.location,
       status: data.status,
       workspace_notes: notes.data?.notes as string | undefined,
+      workspace_information: (notes.data?.info as string | undefined) ?? "",
     },
     graphicsTotal: total.count ?? 0,
     graphicsCompleted: complete.count ?? 0,
     shootsTotal: shootTotal.count ?? 0,
     shootsCompleted: shootCompleted.count ?? 0,
   };
+}
+
+/** Shared client information; members may edit only non-archived clients. */
+export async function saveClientInformation(ctx: PinContext, id: string, information: string) {
+  const role = await roleFor(ctx, "clients");
+  const database = db();
+  let query = database.from("clients").select("id").eq("id", id);
+  if (role === "member") query = query.neq("status", "archived");
+  const { data: client, error: lookupError } = await query.maybeSingle();
+  if (lookupError) failed("check client information access");
+  if (!client) throw new Error("This client is unavailable.");
+  const { error } = await database.from("workspace_client_notes").upsert(
+    { client_id: id, info: information },
+    { onConflict: "client_id" },
+  );
+  if (error) failed("save client information");
 }
 
 export async function saveClientNotes(ctx: PinContext, id: string, notes: string) {

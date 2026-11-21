@@ -2,18 +2,19 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ load: vi.fn(), save: vi.fn() }));
+const api = vi.hoisted(() => ({ load: vi.fn(), save: vi.fn(), saveInfo: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@/lib/workspace-mvp.functions", () => ({
   getWorkspaceClient: api.load,
   updateWorkspaceClientNotes: api.save,
+  updateWorkspaceClientInformation: api.saveInfo,
 }));
 
 import { ClientDetails } from "@/components/workspace/client-details";
 
 const noteId = "5121e164-2684-49ce-974e-768ed191eecf";
-const workspaceFixture = (notes?: string) => ({
-  client: { category: "Interiors", location: "Bhilai", status: "active", workspace_notes: notes },
+const workspaceFixture = (notes?: string, information = "") => ({
+  client: { category: "Interiors", location: "Bhilai", status: "active", workspace_notes: notes, workspace_information: information },
   graphicsCompleted: 2,
   graphicsTotal: 4,
   shootsCompleted: 1,
@@ -70,5 +71,33 @@ describe("client notes", () => {
     expect(await dialog.findByText("Shared working note")).toBeInTheDocument();
     expect(dialog.queryByRole("button", { name: /add notes|edit notes/i })).not.toBeInTheDocument();
     expect(api.save).not.toHaveBeenCalled();
+  });
+});
+
+describe("shared client information", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it("lets a member add information and view it instantly", async () => {
+    api.load.mockResolvedValue(workspaceFixture());
+    api.saveInfo.mockResolvedValue(undefined);
+    const dialog = await openDetails(false);
+    fireEvent.click(await dialog.findByRole("button", { name: "Add information" }));
+    fireEvent.change(dialog.getByLabelText("Client information"), {
+      target: { value: " Brand guidelines: use cream. " },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Save information" }));
+    expect(await dialog.findByText("Information saved.")).toBeInTheDocument();
+    expect(dialog.getByText("Brand guidelines: use cream.")).toBeInTheDocument();
+    expect(api.saveInfo).toHaveBeenCalledWith({
+      data: { id: noteId, information: "Brand guidelines: use cream." },
+    });
+  });
+
+  it("keeps Founder-only notes private from member editing while allowing shared info", async () => {
+    api.load.mockResolvedValue(workspaceFixture("Founder note", "Shared description"));
+    const dialog = await openDetails(false);
+    expect(await dialog.findByText("Shared description")).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Edit information" })).toBeInTheDocument();
+    expect(dialog.queryByRole("button", { name: "Edit notes" })).not.toBeInTheDocument();
   });
 });

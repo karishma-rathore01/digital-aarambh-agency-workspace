@@ -12,8 +12,12 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { getWorkspaceClient, updateWorkspaceClientNotes } from "@/lib/workspace-mvp.functions";
-import { clientNotesLimit } from "@/lib/workspace-mvp";
+import {
+  getWorkspaceClient,
+  updateWorkspaceClientInformation,
+  updateWorkspaceClientNotes,
+} from "@/lib/workspace-mvp.functions";
+import { clientInformationLimit, clientNotesLimit } from "@/lib/workspace-mvp";
 
 export function ClientDetails({
   id,
@@ -73,6 +77,16 @@ export function ClientDetails({
         )}
         {data && open && (
           <>
+            <ClientInformation
+              id={id}
+              information={data.client.workspace_information ?? ""}
+              onSaved={(information) =>
+                client.setQueryData(key, {
+                  ...data,
+                  client: { ...data.client, workspace_information: information },
+                })
+              }
+            />
             <ClientNotes
               id={id}
               founder={founder}
@@ -109,6 +123,85 @@ export function ClientDetails({
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ClientInformation({
+  id,
+  information,
+  onSaved,
+}: {
+  id: string;
+  information: string;
+  onSaved: (information: string) => void;
+}) {
+  const [draft, setDraft] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const persist = useServerFn(updateWorkspaceClientInformation);
+  const mutation = useMutation({
+    mutationFn: (value: string) => persist({ data: { id, information: value } }),
+    onSuccess: (_result, value) => {
+      onSaved(value);
+      setEditing(false);
+      setSaved(true);
+    },
+  });
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (draft.trim() !== information) mutation.mutate(draft.trim());
+    else setEditing(false);
+  }
+  return (
+    <section aria-label="Client information" className="min-w-0 space-y-3 rounded-xl border bg-card p-3 sm:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-base font-semibold">
+          <FileText className="size-4 text-primary" aria-hidden="true" /> Client information
+        </h3>
+        {!editing && (
+          <Button variant="outline" size="sm" className="min-h-11" onClick={() => {
+            setDraft(information);
+            setSaved(false);
+            mutation.reset();
+            setEditing(true);
+          }}>
+            {information ? <Pencil aria-hidden="true" /> : <Plus aria-hidden="true" />}
+            {information ? "Edit information" : "Add information"}
+          </Button>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">Shared client details. Founders and members can add or edit this information.</p>
+      {editing ? (
+        <form className="space-y-3" onSubmit={submit}>
+          <Label htmlFor={`client-info-${id}`}>Client information</Label>
+          <textarea
+            id={`client-info-${id}`}
+            rows={5}
+            maxLength={clientInformationLimit}
+            className="min-h-28 w-full rounded-md border bg-background p-3 text-base focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
+            placeholder="Business description, brand preferences, requirements and instructions…"
+            value={draft}
+            disabled={mutation.isPending}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <p className="text-right text-xs text-muted-foreground">{draft.length} / {clientInformationLimit}</p>
+          {mutation.isError && <p role="alert" className="text-sm text-destructive">Could not save information. Your draft is still here.</p>}
+          <div className="grid grid-cols-2 gap-2 sm:flex">
+            <Button type="submit" className="min-h-11" disabled={mutation.isPending || draft.trim() === information}>
+              {mutation.isPending ? "Saving…" : "Save information"}
+            </Button>
+            <Button type="button" variant="outline" className="min-h-11" disabled={mutation.isPending} onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <p className="whitespace-pre-wrap text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          {information || "No client information added yet."}
+        </p>
+      )}
+      {saved && <p role="status" className="text-sm font-medium">Information saved.</p>}
+    </section>
   );
 }
 
