@@ -83,10 +83,7 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
                 ? "Office network attendance has not been configured yet."
                 : "Checking office network…"}
       </p>
-      <p className="text-sm text-muted-foreground">
-        Check-in records the first verified office connection while your dashboard is open.
-      </p>
-      {today && (
+           {today && (
         <p className="text-sm">
           <span className="font-semibold capitalize">{today.status.replaceAll("_", " ")}</span>
           {today.clock_in_at && ` · In ${attendanceTime(today.clock_in_at)}`}
