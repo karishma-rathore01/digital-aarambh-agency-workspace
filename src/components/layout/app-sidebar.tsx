@@ -3,8 +3,6 @@ import { useWorkspaceRole } from "@/components/workspace/workspace-role";
 import { isShared, modules } from "@/lib/workspace-mvp";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { LayoutDashboard, Settings, Sparkles, X } from "lucide-react";
-import { useState } from "react";
-import { AccountSettings } from "@/components/workspace/account-settings";
 
 import {
   Sidebar,
@@ -25,9 +23,8 @@ import { BrandMark } from "./brand-mark";
 
 const mainNav = [{ title: "Overview", url: "/", icon: LayoutDashboard }] as const;
 
-export function AppSidebar() {
+export function AppSidebar({ onOpenAccount }: { onOpenAccount: () => void }) {
   const role = useWorkspaceRole();
-  const [accountOpen, setAccountOpen] = useState(false);
   const { setOpenMobile, isMobile } = useSidebar();
   const closeMobile = () => {
     if (isMobile) setOpenMobile(false);
@@ -128,7 +125,7 @@ export function AppSidebar() {
           <SidebarMenuItem>
             <SidebarMenuButton
               tooltip="Account Settings"
-              onClick={() => { closeMobile(); setAccountOpen(true); }}
+              onClick={() => { closeMobile(); onOpenAccount(); }}
               className="h-11 lg:h-9"
             >
               <Settings />
@@ -142,7 +139,6 @@ export function AppSidebar() {
         </div>
       </SidebarFooter>
       <SidebarRail />
-      <AccountSettings open={accountOpen} onOpenChange={setAccountOpen} />
     </Sidebar>
   );
 }
