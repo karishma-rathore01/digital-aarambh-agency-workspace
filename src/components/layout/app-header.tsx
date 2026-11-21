@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useSignOut } from "@/hooks/use-sign-out";
+import { useAccountProfile } from "@/components/workspace/account-settings";
 
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -13,6 +14,7 @@ export function AppHeader({ title }: { title?: string }) {
   const [today, setToday] = useState<string | null>(null);
   useEffect(() => setToday(format(new Date(), "EEEE, d MMMM yyyy")), []);
   const signOut = useSignOut();
+  const profile = useAccountProfile();
 
   return (
     <header className="sticky top-0 z-20 flex min-h-14 shrink-0 items-center gap-2 sm:min-h-16 sm:gap-3 border-b bg-background/85 px-4 backdrop-blur-md md:px-6">
@@ -27,6 +29,11 @@ export function AppHeader({ title }: { title?: string }) {
         <CalendarDays className="size-3.5 text-primary" />
         <span className="min-w-32">{today}</span>
       </div>
+      {profile.data?.fullName && (
+        <span className="hidden max-w-32 truncate text-sm font-medium text-foreground md:block" title={profile.data.fullName}>
+          {profile.data.fullName}
+        </span>
+      )}
       <Button
         variant="ghost"
         size="sm"

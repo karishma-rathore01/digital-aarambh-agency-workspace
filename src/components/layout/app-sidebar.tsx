@@ -2,7 +2,9 @@ import { moduleMeta } from "@/components/workspace/module-meta";
 import { useWorkspaceRole } from "@/components/workspace/workspace-role";
 import { isShared, modules } from "@/lib/workspace-mvp";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { LayoutDashboard, Sparkles, X } from "lucide-react";
+import { LayoutDashboard, Settings, Sparkles, X } from "lucide-react";
+import { useState } from "react";
+import { AccountSettings } from "@/components/workspace/account-settings";
 
 import {
   Sidebar,
@@ -25,6 +27,7 @@ const mainNav = [{ title: "Overview", url: "/", icon: LayoutDashboard }] as cons
 
 export function AppSidebar() {
   const role = useWorkspaceRole();
+  const [accountOpen, setAccountOpen] = useState(false);
   const { setOpenMobile, isMobile } = useSidebar();
   const closeMobile = () => {
     if (isMobile) setOpenMobile(false);
@@ -121,12 +124,25 @@ export function AppSidebar() {
       </SidebarContent>
 
       <SidebarFooter className="px-3 pb-4 group-data-[collapsible=icon]:px-2 group-data-[collapsible=icon]:items-center">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              tooltip="Account Settings"
+              onClick={() => { closeMobile(); setAccountOpen(true); }}
+              className="h-11 lg:h-9"
+            >
+              <Settings />
+              <span>Settings</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
         <div className="flex items-center gap-2 text-xs text-sidebar-muted">
           <Sparkles className="size-4 shrink-0 text-sidebar-primary" />
           <span className="truncate group-data-[collapsible=icon]:hidden">Internal workspace</span>
         </div>
       </SidebarFooter>
       <SidebarRail />
+      <AccountSettings open={accountOpen} onOpenChange={setAccountOpen} />
     </Sidebar>
   );
 }
