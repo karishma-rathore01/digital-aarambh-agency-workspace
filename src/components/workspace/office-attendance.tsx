@@ -8,18 +8,41 @@ import {
   configureOfficeNetwork,
   listFounderAttendanceToday,
   syncOfficeClock,
+  createOfficeChallenge,
 } from "@/lib/workspace-mvp.functions";
 import { attendanceTime } from "@/lib/workspace-mvp";
+
+const WORKER_URL = "https://aarambh-office-verifier.digitialaarambh.workers.dev/proof";
+async function getOfficeProof(issue: (args: { data: { purpose: "status" | "enroll" | "in" | "out" } }) => Promise<string>,
+  purpose: "status" | "enroll" | "in" | "out"): Promise<string | null> {
+  try {
+    const challenge = await issue({ data: { purpose } });
+    const response = await fetch(WORKER_URL, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ challenge }), cache: "no-store", credentials: "omit",
+    });
+    if (!response.ok) return null;
+    const data: unknown = await response.json();
+    if (!data || typeof data !== "object" || !("proof" in data) ||
+        typeof data.proof !== "string" || data.proof.length > 4096) return null;
+    return data.proof;
+  } catch { return null; }
+}
+
 import { AttendanceTimeEditor } from "./attendance-time-editor";
 import { DeleteRecordButton } from "./delete-record-button";
 
 export function OfficeAttendance({ memberId }: { memberId: string }) {
   const client = useQueryClient();
   const clock = useServerFn(syncOfficeClock);
+  const challenge = useServerFn(createOfficeChallenge);
   const key = ["office-attendance", memberId];
   const query = useQuery({
     queryKey: key,
-    queryFn: () => clock({ data: { action: "in" } }),
+    queryFn: async () => {
+      const proof = await getOfficeProof(challenge, "in");
+      return clock({ data: { action: "in", proof } });
+    },
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
     refetchOnReconnect: "always",
@@ -27,7 +50,10 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
     retry: false,
   });
   const checkout = useMutation({
-    mutationFn: () => clock({ data: { action: "out" } }),
+    mutationFn: async () => {
+      const proof = await getOfficeProof(challenge, "out");
+      return clock({ data: { action: "out", proof } });
+    },
     onSuccess: async (data) => {
       client.setQueryData(key, data);
       await client.invalidateQueries({ queryKey: ["workspace-mvp", "member", "attendance"] });
@@ -99,20 +125,27 @@ const networkDiagnosticLabels = {
   "NET-IP-MISSING": "The trusted request did not include a visitor IP header.",
   "NET-IP-INVALID": "The visitor IP header could not be read as a single IP address.",
   "NET-OK": "The server received a trusted network address.",
+  "NET-PROOF-REQUIRED": "Could not verify this connection through Cloudflare. Use the published app on office Wi-Fi.",
+  "NET-PROOF-INVALID": "The network proof was invalid or expired. Recheck the network.",
 } as const;
 
 export function FounderAttendance({ founderId }: { founderId: string }) {
   const list = useServerFn(listFounderAttendanceToday);
   const setup = useServerFn(configureOfficeNetwork);
+  const challenge = useServerFn(createOfficeChallenge);
   const client = useQueryClient();
   const networkKey = ["office-attendance-setup", founderId];
   const network = useQuery({
     queryKey: networkKey,
-    queryFn: () => setup({ data: { enroll: false } }),
+    queryFn: async () => setup({ data: {
+      enroll: false, proof: await getOfficeProof(challenge, "status"),
+    } }),
     retry: false,
   });
   const enroll = useMutation({
-    mutationFn: () => setup({ data: { enroll: true } }),
+    mutationFn: async () => setup({ data: {
+      enroll: true, proof: await getOfficeProof(challenge, "enroll"),
+    } }),
     onSuccess: (data) => client.setQueryData(networkKey, data),
   });
   const query = useQuery({

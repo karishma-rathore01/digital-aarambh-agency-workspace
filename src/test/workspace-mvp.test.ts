@@ -267,12 +267,7 @@ describe("team operations permissions", () => {
     expect(result).toEqual({
       network: "off_network",
       canEnroll: false,
-      diagnostic: {
-        code: "NET-EDGE-METADATA",
-        edgeMetadata: false,
-        forwardedByWorker: false,
-        visitorHeader: "valid",
-      },
+      diagnostic: { code: "NET-PROOF-REQUIRED" },
     });
     expect(api.from).toHaveBeenCalledExactlyOnceWith("workspace_office_network");
   });
@@ -289,32 +284,20 @@ describe("team operations permissions", () => {
     expect(q.eq).toHaveBeenCalledWith("member_id", "my-account");
   });
 
-  it("writes verified attendance using the authenticated member only", async () => {
+  it("rejects direct edge headers without a signed, session-bound Worker proof", async () => {
     const q = {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
       maybeSingle: vi.fn().mockResolvedValue({ data: { public_ip: "192.0.2.3" }, error: null }),
     };
     api.from.mockReturnValue(q);
-    api.rpc.mockReturnValue({
-      maybeSingle: async () => ({
-        data: { status: "present", notes: "not returned", clock_in_at: "time", clock_out_at: null },
-        error: null,
-      }),
-    });
     const request = new Request("https://example.com", {
       headers: { "cf-connecting-ip": "192.0.2.3" },
     });
     Object.assign(request, { cf: { colo: "BOM" } });
     const result = await withOfficeNetwork(request, () => officeClock(ctx("member"), "in"));
-    expect(api.rpc).toHaveBeenCalledWith("workspace_office_clock", {
-      p_member: "my-account",
-      p_action: "in",
-    });
-    expect(result).toEqual({
-      network: "verified",
-      today: { status: "present", clock_in_at: "time", clock_out_at: null },
-    });
+    expect(api.rpc).not.toHaveBeenCalled();
+    expect(result.network).toBe("off_network");
   });
 
   it("keeps attendance history scoped to the member", async () => {

@@ -190,10 +190,11 @@ export const saveClientNotesSchema = z.object({
   notes: z.string().trim().max(clientNotesLimit),
 });
 export const tagGraphicSchema = z.object({ id, is_graphic: z.boolean() });
-export const officeClockSchema = z.object({ action: z.enum(["in", "out"]) });
+export const officeClockSchema = z.object({ action: z.enum(["in", "out"]), proof: z.string().max(4096).nullable() });
 export const weeklyWorkSchema = z.object({ weeksAgo: z.number().int().min(0).max(12) });
 
-export const officeNetworkSetupSchema = z.object({ enroll: z.boolean() });
+export const officeNetworkSetupSchema = z.object({ enroll: z.boolean(), proof: z.string().max(4096).nullable() });
+export const officeChallengeSchema = z.object({ purpose: z.enum(["status", "enroll", "in", "out"]) });
 const attendanceClockFormat = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",
   hour: "numeric",

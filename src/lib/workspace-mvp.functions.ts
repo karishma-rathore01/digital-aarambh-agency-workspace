@@ -7,6 +7,7 @@ import {
   deleteWorkspaceRecordSchema,
   listSchema,
   officeClockSchema,
+  officeChallengeSchema,
   officeNetworkSetupSchema,
   saveClientNotesSchema,
   specificClientSchema,
@@ -85,7 +86,7 @@ export const syncOfficeClock = createServerFn({ method: "POST" })
   .validator((value: unknown) => officeClockSchema.parse(value))
   .handler(async ({ context, data }) => {
     const { officeClock } = await import("./workspace-mvp.server");
-    return officeClock(context, data.action);
+    return officeClock(context, data.action, data.proof);
   });
 
 export const getWorkspaceClient = createServerFn({ method: "POST" })
@@ -124,7 +125,7 @@ export const configureOfficeNetwork = createServerFn({ method: "POST" })
   .validator((value: unknown) => officeNetworkSetupSchema.parse(value))
   .handler(async ({ context, data }) => {
     const { officeNetworkSetup } = await import("./workspace-mvp.server");
-    return officeNetworkSetup(context, data.enroll);
+    return officeNetworkSetup(context, data.enroll, data.proof);
   });
 
 export const correctWorkspaceAttendanceTimes = createServerFn({ method: "POST" })
@@ -141,4 +142,12 @@ export const removeWorkspaceRecord = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { deleteWorkspaceRecord } = await import("./workspace-mvp.server");
     await deleteWorkspaceRecord(context, data);
+  });
+
+export const createOfficeChallenge = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => officeChallengeSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { newOfficeChallenge } = await import("./workspace-mvp.server");
+    return newOfficeChallenge(context, data.purpose);
   });
