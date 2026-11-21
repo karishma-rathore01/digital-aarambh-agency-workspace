@@ -19,6 +19,7 @@ import {
   attendanceTime,
   canUpdateStatus,
   categories,
+  clientInformationLimit,
   channels,
   clientStatuses,
   contentStatuses,
@@ -552,6 +553,20 @@ function Fields({
           {field("instagram_url", "Instagram URL", "url")}
           {field("website_url", "Website URL", "url")}
           {field("joined_on", "Joining date", "date")}
+          <div className="min-w-0 space-y-1 sm:col-span-2">
+            <Label htmlFor="client_information">Client Notes (optional)</Label>
+            <textarea
+              id="client_information"
+              name="client_information"
+              rows={4}
+              maxLength={clientInformationLimit}
+              className={`${chooseClass} min-h-28 resize-y p-3`}
+              placeholder="Important details, requirements, preferences or follow-up notes…"
+            />
+            <p className="text-xs text-muted-foreground">
+              Shared with Founder and Members in Client Information.
+            </p>
+          </div>
           {data.role === "founder" &&
             select("assignee_id", "Assigned to", data.people, "Unassigned")}
         </>

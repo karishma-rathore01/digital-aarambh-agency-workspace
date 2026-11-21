@@ -66,6 +66,8 @@ describe("workspace input rules", () => {
       false,
     );
     expect(createSchema.safeParse({ ...base, email: "not-an-email" }).success).toBe(false);
+    expect(createSchema.safeParse({ ...base, client_information: "Initial client brief" }).success).toBe(true);
+    expect(createSchema.safeParse({ ...base, client_information: "x".repeat(4001) }).success).toBe(false);
   });
 
   it("retires Meetings without changing the Shoots module", () => {
@@ -335,6 +337,30 @@ describe("team operations permissions", () => {
       assignee_id: "someone-else",
     });
     expect(insert).toHaveBeenCalledWith({ title: "Inbound lead", assignee_id: "my-account" });
+  });
+
+  it("saves new client notes as shared information, never Founder-only notes", async () => {
+    const clientId = "9b922878-f8bf-4d82-80c9-dc40d2038bde";
+    const created = { id: clientId };
+    const clientInsert = vi.fn().mockReturnValue({
+      select: () => ({ single: async () => ({ data: created, error: null }) }),
+    });
+    const infoInsert = vi.fn().mockResolvedValue({ error: null });
+    api.from.mockImplementation((table: string) =>
+      table === "clients" ? { insert: clientInsert } : { insert: infoInsert },
+    );
+    await createItem(ctx("member"), {
+      module: "clients",
+      business_name: "Example Studio",
+      category: "Other",
+      client_information: "Prefers morning shoots",
+    });
+    expect(clientInsert).toHaveBeenCalledWith({
+      business_name: "Example Studio", category: "Other", assignee_id: "my-account",
+    });
+    expect(infoInsert).toHaveBeenCalledWith({
+      client_id: clientId, info: "Prefers morning shoots",
+    });
   });
 
   it("background dashboard refresh does not extend the Founder's PIN session", async () => {

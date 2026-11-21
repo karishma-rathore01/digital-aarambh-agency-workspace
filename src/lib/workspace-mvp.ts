@@ -61,6 +61,8 @@ const scheduleFields = {
   assignee_id: id.optional(),
 };
 
+export const clientInformationLimit = 4000;
+
 export const createSchema = z.discriminatedUnion("module", [
   z.object({
     module: z.literal("clients"),
@@ -73,6 +75,7 @@ export const createSchema = z.discriminatedUnion("module", [
     instagram_url: optionalUrl,
     website_url: optionalUrl,
     joined_on: date.optional(),
+    client_information: z.string().trim().max(clientInformationLimit).optional(),
     assignee_id: id.optional(),
   }),
   z.object({
@@ -184,7 +187,6 @@ export function canUpdateStatus(role: "founder" | "member", input: UpdateItem) {
 }
 
 export const specificClientSchema = z.object({ id });
-export const clientInformationLimit = 4000;
 export const saveClientInformationSchema = z.object({
   id,
   information: z.string().trim().max(clientInformationLimit),

@@ -337,9 +337,43 @@ export async function createItem(ctx: PinContext, input: CreateItem) {
   if (role === "member" && "client_id" in input && input.client_id) {
     await validateAssignedClient(ctx.userId, input.client_id);
   }
+  // Client Notes in the creation form use the shared Client Information field,
+  // not the existing Founder-only notes column.
+  if (input.module === "clients" && input.client_information) {
+    const client_information = input.client_information;
+    const clientFields = Object.fromEntries(
+      Object.entries(input).filter(
+        ([key, value]) =>
+          key !== "module" && key !== "client_information" && key !== "assignee_id" && value !== undefined,
+      ),
+    );
+    const { data: created, error: createError } = await db()
+      .from("clients")
+      .insert({
+        ...clientFields,
+        assignee_id,
+      })
+      .select("id")
+      .single();
+    if (createError || !created) failed("create client");
+    const { error: informationError } = await db()
+      .from("workspace_client_notes")
+      .insert({ client_id: created.id, info: client_information });
+    if (informationError) {
+      // Avoid leaving a new client behind when its supplied notes could not save.
+      const { error: rollbackError } = await db()
+        .from("clients")
+        .delete()
+        .eq("id", created.id);
+      if (rollbackError) console.error("[workspace] client creation rollback failed");
+      failed("save new client information");
+    }
+    return;
+  }
   const fields = Object.fromEntries(
     Object.entries(input).filter(
-      ([key, value]) => key !== "module" && key !== "assignee_id" && value !== undefined,
+      ([key, value]) =>
+        key !== "module" && key !== "assignee_id" && key !== "client_information" && value !== undefined,
     ),
   );
   const { error } = await db()
