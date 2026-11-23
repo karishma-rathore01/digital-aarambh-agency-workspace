@@ -309,9 +309,9 @@ export function WorkspaceModule({ module }: { module: Module }) {
             </select>
           </div>
         )}
-        {module === "pipeline" && isFounder && (
+        {isFounder && module !== "attendance" && module !== "team-work" && (
           <div className="mt-3">
-            <DeleteRecordButton module="pipeline" id={item.id} name={item.title} />
+            <DeleteRecordButton module={module} id={item.id} name={item.title} />
           </div>
         )}
       </article>

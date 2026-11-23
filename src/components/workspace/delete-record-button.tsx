@@ -26,18 +26,31 @@ export function DeleteRecordButton({
   const [open, setOpen] = useState(false);
   const remove = useServerFn(removeWorkspaceRecord);
   const client = useQueryClient();
-  const lead = module === "pipeline";
+  const kind = {
+    clients: "client", pipeline: "lead", tasks: "task", calendar: "content item",
+    shoots: "shoot", attendance: "attendance record", team: "team member access",
+    urgent: "urgent notice",
+  }[module];
+  const teamAccess = module === "team";
+  const shortAction = module === "attendance" ? "Delete attendance"
+    : module === "pipeline" ? "Delete lead"
+    : teamAccess ? "Remove access" : "Delete";
   const mutation = useMutation({
     mutationFn: () => remove({ data: { module, id } }),
     onSuccess: () => {
       setOpen(false);
-      toast.success(lead ? "Lead deleted" : "Attendance record deleted");
+      toast.success(teamAccess ? "Workspace access removed" : `${kind} deleted`);
       void client.invalidateQueries({ queryKey: ["workspace-mvp", "founder", module] });
-      if (!lead) {
+      if (module === "attendance") {
         void client.invalidateQueries({
           queryKey: ["workspace-mvp", "founder", "attendance-today"],
         });
       }
+      if (module === "urgent") {
+        void client.invalidateQueries({ queryKey: ["workspace-mvp", "urgent"] });
+      }
+      // Other views can show references to the deleted client, task, or member.
+      void client.invalidateQueries({ queryKey: ["workspace-mvp"] });
     },
   });
   return (
@@ -55,34 +68,26 @@ export function DeleteRecordButton({
           variant="outline"
           size="sm"
           className="min-h-11 text-destructive"
-          aria-label={`Delete ${lead ? "lead" : "attendance for"} ${name}`}
+          aria-label={module === "attendance" ? `Delete attendance for ${name}` : `${teamAccess ? "Remove access for" : "Delete"} ${name}`}
         >
           <Trash2 aria-hidden="true" />
-          {lead ? "Delete lead" : "Delete attendance"}
+          {shortAction}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent className="max-h-[calc(100dvh_-_1rem)] w-[calc(100%_-_1rem)] overflow-y-auto rounded-xl p-4 sm:p-6">
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {lead ? "Delete this lead?" : "Delete this attendance record?"}
+            {teamAccess ? "Remove workspace access?" : `Delete this ${kind}?`}
           </AlertDialogTitle>
           <AlertDialogDescription className="[overflow-wrap:anywhere]">
-            {lead ? (
-              <>
-                This will permanently delete the lead <strong>{name}</strong> from the Sales
-                Pipeline.
-              </>
+            {teamAccess ? (
+              <>Remove workspace access for <strong>{name}</strong>? Their login account and historical records will be kept.</>
             ) : (
-              <>
-                This will permanently delete the attendance record for <strong>{name}</strong>
-                {date && (
-                  <>
-                    {" "}
-                    on <strong>{date}</strong>
-                  </>
-                )}
-                . It won’t delete the team member’s account.
-              </>
+              <>Permanently delete {kind} <strong>{name}</strong>{date && <> on <strong>{date}</strong></>}?
+                {module === "clients" && " Clients with calendar entries must have those entries removed first. You can archive a client instead."}
+                {module === "attendance" && " This won't delete the team member's account."}
+                {module === "urgent" && " This is different from resolving the notice."}
+                {" "}This action cannot be undone.</>
             )}
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -104,7 +109,7 @@ export function DeleteRecordButton({
             disabled={mutation.isPending}
             onClick={() => mutation.mutate()}
           >
-            {mutation.isPending ? "Deleting…" : lead ? "Delete lead" : "Delete attendance"}
+            {mutation.isPending ? "Working…" : teamAccess ? "Remove access" : module === "attendance" ? "Delete attendance" : module === "pipeline" ? "Delete lead" : "Delete permanently"}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

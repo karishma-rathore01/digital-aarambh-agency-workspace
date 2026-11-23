@@ -462,7 +462,9 @@ describe("Founder-only record deletion", () => {
   beforeEach(() => vi.resetAllMocks());
 
   it("accepts only the enabled modules and a single record UUID", () => {
-    expect(deleteWorkspaceRecordSchema.safeParse({ module: "clients", id }).success).toBe(false);
+    expect(deleteWorkspaceRecordSchema.safeParse({ module: "clients", id }).success).toBe(true);
+    expect(deleteWorkspaceRecordSchema.safeParse({ module: "tasks", id }).success).toBe(true);
+    expect(deleteWorkspaceRecordSchema.safeParse({ module: "urgent", id }).success).toBe(true);
     expect(deleteWorkspaceRecordSchema.safeParse({ module: "pipeline", id: [id] }).success).toBe(
       false,
     );

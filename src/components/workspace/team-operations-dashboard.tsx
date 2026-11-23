@@ -14,6 +14,7 @@ import {
 } from "@/lib/workspace-mvp.functions";
 import { urgentCreateSchema, type TeamWork } from "@/lib/workspace-mvp";
 import { useWorkspaceRole } from "./workspace-role";
+import { DeleteRecordButton } from "./delete-record-button";
 
 export function UrgentWork() {
   const role = useWorkspaceRole();
@@ -148,6 +149,7 @@ export function UrgentWork() {
               </Button>
               <Button size="sm" variant="outline" disabled={close.isPending}
                 onClick={() => close.mutate({ data: { id: notice.id } })}>Resolve</Button>
+              <DeleteRecordButton module="urgent" id={notice.id} name={notice.title} />
             </div>
           )}
         </div>

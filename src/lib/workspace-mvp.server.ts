@@ -793,13 +793,39 @@ export async function updateItem(ctx: PinContext, input: UpdateItem) {
 }
 
 export async function deleteWorkspaceRecord(ctx: PinContext, input: DeleteWorkspaceRecord) {
+  // A Founder with a verified PIN is the only person allowed to remove workspace records.
   await roleFor(ctx, "team");
-  const { data, error } = await db()
-    .from(input.module === "pipeline" ? "workspace_leads" : "workspace_attendance")
-    .delete()
-    .eq("id", input.id)
-    .select("id")
-    .maybeSingle();
+  if (input.module === "team") {
+    // Removing workspace access is not the same as deleting an authentication account.
+    if (input.id === ctx.userId) throw new Error("You cannot remove your own Founder access.");
+    const { data: target, error: lookupError } = await db().from("user_roles")
+      .select("role").eq("user_id", input.id).maybeSingle();
+    if (lookupError) failed("check team member role");
+    if (target?.role !== "member")
+      throw new Error("Only team member workspace access can be removed here.");
+    const { data, error } = await db().from("user_roles")
+      .delete().eq("user_id", input.id).eq("role", "member")
+      .select("user_id").maybeSingle();
+    if (error) failed("remove team access");
+    if (!data) throw new Error("Member access was already removed. Refresh and try again.");
+    return;
+  }
+  if (input.module === "clients") {
+    // Content has a RESTRICT foreign key; never silently erase a client's content history.
+    const { count, error: dependencyError } = await db().from("workspace_content")
+      .select("id", { head: true, count: "exact" }).eq("client_id", input.id);
+    if (dependencyError) failed("check client content");
+    if ((count ?? 0) > 0)
+      throw new Error("This client has content calendar records. Delete those entries first, or archive the client instead.");
+  }
+  const table = input.module === "urgent" ? "workspace_urgent"
+    : input.module === "attendance" ? "workspace_attendance"
+    : tables[input.module];
+  let query = db().from(table).delete().eq("id", input.id);
+  if (input.module === "shoots") query = query.eq("kind", "shoots");
+  const { data, error } = await query.select("id").maybeSingle();
+  if (error?.code === "23503")
+    throw new Error("This record is linked to other data. Remove linked records first, or archive it instead.");
   if (error) failed("delete workspace record");
   if (!data) throw new Error("This record was not found. Refresh the page and try again.");
 }

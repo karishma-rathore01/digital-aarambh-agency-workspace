@@ -255,7 +255,7 @@ export function resolveAttendanceTimes(
 }
 
 export const deleteWorkspaceRecordSchema = z.object({
-  module: z.enum(["pipeline", "attendance"]),
+  module: z.enum(["clients", "pipeline", "tasks", "calendar", "shoots", "attendance", "team", "urgent"]),
   id,
 });
 export type DeleteWorkspaceRecord = z.infer<typeof deleteWorkspaceRecordSchema>;
