@@ -101,10 +101,13 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const tag = useServerFn(updateWorkspaceGraphicTag);
   const monthKey =
     module === "calendar" || module === "attendance" ? format(month, "yyyy-MM") : undefined;
+  const currentAttendanceMonth = format(new Date(), "yyyy-MM");
   const todayAttendance = useQuery({
-    queryKey: ["workspace-mvp", role, "attendance", format(new Date(), "yyyy-MM"), user.id],
-    queryFn: () => list({ data: { module: "attendance", month: format(new Date(), "yyyy-MM") } }),
-    enabled: permitted && module === "attendance",
+    queryKey: ["workspace-mvp", role, "attendance", currentAttendanceMonth, user.id],
+    queryFn: () => list({ data: { module: "attendance", month: currentAttendanceMonth } }),
+    // The primary query already fetches this month. Only fetch today's month separately
+    // when the calendar is browsing a different month.
+    enabled: permitted && module === "attendance" && monthKey !== currentAttendanceMonth,
     retry: false,
   });
   const query = useQuery({
@@ -113,7 +116,21 @@ export function WorkspaceModule({ module }: { module: Module }) {
     enabled: permitted,
     retry: false,
   });
-  const refresh = () => client.invalidateQueries({ queryKey: ["workspace-mvp"] });
+  const refresh = async () => {
+    // Never refetch unrelated modules after a small edit. Keep dependent views fresh.
+    const keys: unknown[][] = [["workspace-mvp", role, module]];
+    if (module === "tasks") keys.push(["workspace-mvp", "team-work"]);
+    if (module === "attendance") keys.push(["workspace-mvp", "founder", "attendance-today"]);
+    if (module === "calendar" || module === "shoots" || module === "clients")
+      keys.push(["workspace-mvp", "client-details"]);
+    if (module === "clients") {
+      // The client dropdown changes in other modules after a client is added or assigned.
+      keys.push(["workspace-mvp", "founder", "calendar"]);
+      keys.push(["workspace-mvp", "founder", "tasks"]);
+      keys.push(["workspace-mvp", "founder", "shoots"]);
+    }
+    await Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
+  };
   const add = useMutation({
     mutationFn: create,
     onSuccess: async () => {
@@ -401,7 +418,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
           <h2 className="text-lg font-semibold">Present today · {format(new Date(), "dd MMM yyyy")}</h2>
           {(() => {
             const today = format(new Date(), "yyyy-MM-dd");
-            const records = (todayAttendance.data?.items ?? []).filter((item) => item.date === today && ["present", "late", "half_day"].includes(item.status ?? ""));
+            const records = ((monthKey === currentAttendanceMonth ? query.data : todayAttendance.data)?.items ?? []).filter((item) => item.date === today && ["present", "late", "half_day"].includes(item.status ?? ""));
             return records.length ? (
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {records.map((item) => (

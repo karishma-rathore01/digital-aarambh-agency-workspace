@@ -72,20 +72,20 @@ async function roleFor(ctx: PinContext, module: Module | "overview", passive = f
   throw new Error("You don't have access to this workspace module.");
 }
 
-async function options() {
-  const [clients, roles, profiles] = await Promise.all([
-    supabaseAdmin
-      .from("clients")
-      .select("id,business_name")
-      .neq("status", "archived")
-      .order("business_name"),
+async function options(peopleOnly = false) {
+  // Most modules need assignee choices, not the entire client directory.
+  const [roles, profiles, clients] = await Promise.all([
     supabaseAdmin.from("user_roles").select("user_id"),
     supabaseAdmin.from("profiles").select("id,full_name,email").order("full_name"),
+    peopleOnly
+      ? Promise.resolve(null)
+      : supabaseAdmin.from("clients").select("id,business_name")
+          .neq("status", "archived").order("business_name"),
   ]);
-  if (clients.error || roles.error || profiles.error) failed("load options");
+  if (roles.error || profiles.error || clients?.error) failed("load options");
   const ids = new Set(roles.data.map((row) => row.user_id));
   return {
-    clients: clients.data.map((row) => ({ id: row.id, name: row.business_name })),
+    clients: (clients?.data ?? []).map((row) => ({ id: row.id, name: row.business_name })),
     people: profiles.data
       .filter((row) => ids.has(row.id))
       .map((row) => ({
@@ -193,7 +193,7 @@ export async function listItems(
       date: row.joined_on,
       assignee_id: row.assignee_id,
     }));
-    if (role === "founder") view.people = (await options()).people;
+    if (role === "founder") view.people = (await options(true)).people;
     return view;
   }
   if (isSchedule(module)) {
@@ -243,7 +243,7 @@ export async function listItems(
       clock_in_at: row.clock_in_at,
       clock_out_at: row.clock_out_at,
     }));
-    if (role === "founder") view.people = (await options()).people;
+    if (role === "founder") view.people = (await options(true)).people;
     return view;
   }
   if (module === "team") {
@@ -276,7 +276,7 @@ export async function listItems(
       date: row.follow_up,
       assignee_id: row.assignee_id,
     }));
-    if (role === "founder") view.people = (await options()).people;
+    if (role === "founder") view.people = (await options(true)).people;
     return view;
   }
   const isTask = module === "tasks";
@@ -325,7 +325,7 @@ export async function listItems(
   }));
   if (role === "founder") Object.assign(view, await options());
   else {
-    if (isTask) view.people = (await options()).people;
+    if (isTask) view.people = (await options(true)).people;
     const ids = [
       ...new Set(
         view.items.map((item) => item.client_id).filter((value): value is string => Boolean(value)),
