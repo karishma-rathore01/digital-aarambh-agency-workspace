@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   assignWorkspaceItem,
+  assignMultipleClients,
   createWorkspaceItem,
   listWorkspace,
   updateWorkspaceItem,
@@ -85,7 +86,10 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [open, setOpen] = useState(false);
   const [clientSearch, setClientSearch] = useState("");
+  const [bulkMember, setBulkMember] = useState("");
+  const [bulkClients, setBulkClients] = useState<string[]>([]);
   const [showFestivals, setShowFestivals] = useState(true);
+  const [attendanceDate, setAttendanceDate] = useState(() => format(new Date(), "yyyy-MM-dd"));
   const [plannedFestival, setPlannedFestival] = useState<Festival | null>(null);
   const [validation, setValidation] = useState("");
   const client = useQueryClient();
@@ -93,9 +97,16 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const create = useServerFn(createWorkspaceItem);
   const update = useServerFn(updateWorkspaceItem);
   const assign = useServerFn(assignWorkspaceItem);
+  const bulkAssign = useServerFn(assignMultipleClients);
   const tag = useServerFn(updateWorkspaceGraphicTag);
   const monthKey =
     module === "calendar" || module === "attendance" ? format(month, "yyyy-MM") : undefined;
+  const todayAttendance = useQuery({
+    queryKey: ["workspace-mvp", role, "attendance", format(new Date(), "yyyy-MM"), user.id],
+    queryFn: () => list({ data: { module: "attendance", month: format(new Date(), "yyyy-MM") } }),
+    enabled: permitted && module === "attendance",
+    retry: false,
+  });
   const query = useQuery({
     queryKey: ["workspace-mvp", role, module, monthKey, user.id],
     queryFn: () => list({ data: { module, month: monthKey } }),
@@ -113,6 +124,13 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const change = useMutation({ mutationFn: update, onSuccess: refresh });
   const graphic = useMutation({ mutationFn: tag, onSuccess: refresh });
   const assignment = useMutation({ mutationFn: assign, onSuccess: refresh });
+  const bulkAssignment = useMutation({
+    mutationFn: bulkAssign,
+    onSuccess: async () => {
+      setBulkClients([]);
+      await refresh();
+    },
+  });
   const meta = moduleMeta[module];
   const data = query.data;
   const needle = clientSearch.trim().toLowerCase();
@@ -134,6 +152,13 @@ export function WorkspaceModule({ module }: { module: Module }) {
     );
     const values: Record<string, unknown> = Object.fromEntries(fields);
     if (module === "calendar") values["is_graphic"] = values["is_graphic"] === "on";
+    if (module === "tasks") {
+      values["titles"] = String(values["titles"] ?? "").split("\n").map((value) => value.trim()).filter(Boolean);
+      delete values["title"];
+    }
+    if (module === "tasks" || module === "clients") {
+      values["assignee_ids"] = new FormData(event.currentTarget).getAll("assignee_ids").map(String);
+    }
     const parsed = createSchema.safeParse({ ...values, module });
     if (!parsed.success)
       return setValidation(parsed.error.issues[0]?.message ?? "Check the form fields.");
@@ -165,6 +190,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
     });
     const clientName = data.clients.find((c) => c.id === item.client_id)?.name;
     const assignee = data.people.find((p) => p.id === item.assignee_id)?.name;
+    const assignees = item.assignee_ids?.map((id) => data.people.find((p) => p.id === id)?.name).filter(Boolean).join(", ");
     return (
       <article key={item.id} className="min-w-0 rounded-xl border bg-card p-4">
         <h3 className="break-words font-semibold">
@@ -174,7 +200,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
           {[
             module === "calendar" && item.detail ? label(item.detail) : item.detail,
             clientName,
-            module === "attendance" ? null : assignee,
+            module === "attendance" ? null : (assignees || assignee),
             item.date && module !== "calendar" ? item.date : null,
           ]
             .filter(Boolean)
@@ -248,29 +274,38 @@ export function WorkspaceModule({ module }: { module: Module }) {
             Graphic
           </label>
         )}
-        {isFounder && (module === "clients" || module === "pipeline") && (
+        {isFounder && module === "clients" && (
+          <div className="mt-3 space-y-2">
+            <Label>Assigned team members</Label>
+            <div className="flex flex-wrap gap-2">
+              {data.people.map((person) => (
+                <label key={`${item.id}-${person.id}`} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs">
+                  <input type="checkbox" className="accent-primary" disabled={assignment.isPending}
+                    checked={(item.assignee_ids ?? []).includes(person.id)}
+                    onChange={(event) => {
+                      const ids = new Set(item.assignee_ids ?? []);
+                      if (event.target.checked) ids.add(person.id); else ids.delete(person.id);
+                      assignment.mutate({ data: {
+                        module: "clients", id: item.id,
+                        assignee_id: [...ids][0] ?? null, assignee_ids: [...ids],
+                      } });
+                    }} />
+                  {person.name}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+        {isFounder && module === "pipeline" && (
           <div className="mt-3 space-y-1">
             <Label htmlFor={`assignment-${item.id}`}>Assigned to</Label>
-            <select
-              id={`assignment-${item.id}`}
-              className={chooseClass}
-              disabled={assignment.isPending}
-              value={item.assignee_id ?? ""}
-              onChange={(event) => {
-                const parsed = assignmentSchema.safeParse({
-                  module,
-                  id: item.id,
-                  assignee_id: event.target.value || null,
-                });
-                if (parsed.success) assignment.mutate({ data: parsed.data });
-              }}
-            >
+            <select id={`assignment-${item.id}`} className={chooseClass}
+              disabled={assignment.isPending} value={item.assignee_id ?? ""}
+              onChange={(event) => assignment.mutate({ data: {
+                module, id: item.id, assignee_id: event.target.value || null,
+              } })}>
               <option value="">Unassigned</option>
-              {data.people.map((person) => (
-                <option key={person.id} value={person.id}>
-                  {person.name}
-                </option>
-              ))}
+              {data.people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
             </select>
           </div>
         )}
@@ -361,12 +396,33 @@ export function WorkspaceModule({ module }: { module: Module }) {
           {message(change.error)}
         </p>
       )}
+      {module === "attendance" && data && (
+        <section className="space-y-3 rounded-xl border bg-card p-4">
+          <h2 className="text-lg font-semibold">Present today · {format(new Date(), "dd MMM yyyy")}</h2>
+          {(() => {
+            const today = format(new Date(), "yyyy-MM-dd");
+            const records = (todayAttendance.data?.items ?? []).filter((item) => item.date === today && ["present", "late", "half_day"].includes(item.status ?? ""));
+            return records.length ? (
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {records.map((item) => (
+                  <div key={item.id} className="rounded-md border bg-secondary/20 p-3 text-sm">
+                    <strong>{data.people.find((person) => person.id === item.assignee_id)?.name ?? (role === "member" ? "My attendance" : "Team member")}</strong>
+                    <p className="text-muted-foreground">{label(item.status ?? "unknown")}
+                      {item.clock_in_at ? ` · In ${attendanceTime(item.clock_in_at)}` : ""}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            ) : <p className="text-sm text-muted-foreground">No members marked present yet.</p>;
+          })()}
+        </section>
+      )}
       {(module === "calendar" || module === "attendance") && (
         <div className="space-y-3 rounded-xl border bg-card p-3">
           <div className="flex items-center justify-between gap-2">
             <Button
               variant="outline"
-              onClick={() => setMonth((value) => addMonths(value, -1))}
+              onClick={() => setMonth((value) => { const next = addMonths(value, -1); if (module === "attendance") setAttendanceDate(format(next, "yyyy-MM-01")); return next; })}
               aria-label="Previous month"
             >
               <ChevronLeft />
@@ -376,7 +432,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
             </h2>
             <Button
               variant="outline"
-              onClick={() => setMonth((value) => addMonths(value, 1))}
+              onClick={() => setMonth((value) => { const next = addMonths(value, 1); if (module === "attendance") setAttendanceDate(format(next, "yyyy-MM-01")); return next; })}
               aria-label="Next month"
             >
               <ChevronRight />
@@ -428,6 +484,36 @@ export function WorkspaceModule({ module }: { module: Module }) {
           </Button>
         </div>
       )}
+      {data && module === "attendance" && (
+        <section className="space-y-3 rounded-xl border bg-card p-4">
+          <h2 className="text-lg font-semibold">Attendance calendar</h2>
+          <div className="grid grid-cols-7 gap-1 text-center text-xs sm:gap-2">
+            {Array.from({ length: (month.getDay() + 6) % 7 }, (_, i) => <span key={`blank-${i}`} />)}
+            {Array.from({ length: endOfMonth(month).getDate() }, (_, i) => {
+              const date = `${format(month, "yyyy-MM")}-${String(i + 1).padStart(2, "0")}`;
+              const records = data.items.filter((item) => item.date === date);
+              const present = records.filter((item) => ["present", "late", "half_day"].includes(item.status ?? "")).length;
+              return <button key={date} type="button" onClick={() => setAttendanceDate(date)}
+                className={`min-h-14 rounded-md border px-1 py-2 hover:bg-secondary/50 ${attendanceDate === date ? "border-primary bg-primary/10" : ""}`}>
+                <span className="block font-semibold">{i + 1}</span>
+                <span className="block text-[10px] text-muted-foreground">{present} present</span>
+              </button>;
+            })}
+          </div>
+          <div className="rounded-lg bg-secondary/25 p-3">
+            <h3 className="font-semibold">{attendanceDate}</h3>
+            {data.items.filter((item) => item.date === attendanceDate).length ?
+              <div className="mt-2 space-y-2">
+                {data.items.filter((item) => item.date === attendanceDate).map((item) => (
+                  <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-2 text-sm last:border-0">
+                    <span>{data.people.find((person) => person.id === item.assignee_id)?.name ?? (role === "member" ? "My attendance" : "Team member")}</span>
+                    <span>{label(item.status ?? "unknown")}{item.clock_in_at ? ` · ${attendanceTime(item.clock_in_at)}` : ""}</span>
+                  </div>
+                ))}
+              </div> : <p className="mt-2 text-sm text-muted-foreground">No attendance records for this date.</p>}
+          </div>
+        </section>
+      )}
       {data && module === "pipeline" && (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           {stages.map((stage) => {
@@ -453,6 +539,37 @@ export function WorkspaceModule({ module }: { module: Module }) {
           renderItem={renderItem}
         />
       )}
+      {data && module === "clients" && data.role === "founder" && data.items.length > 0 && (
+        <section className="space-y-3 rounded-xl border bg-card p-4">
+          <h2 className="text-lg font-semibold">Assign multiple clients to one member</h2>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-56 space-y-1">
+              <Label htmlFor="bulk-assign-member">Team member</Label>
+              <select id="bulk-assign-member" className={chooseClass} value={bulkMember}
+                onChange={(event) => setBulkMember(event.target.value)}>
+                <option value="">Select member</option>
+                {data.people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+              </select>
+            </div>
+            <Button disabled={bulkAssignment.isPending || !bulkMember || bulkClients.length === 0}
+              onClick={() => bulkAssignment.mutate({ data: { member_id: bulkMember, client_ids: bulkClients } })}>
+              Assign {bulkClients.length} selected client{bulkClients.length === 1 ? "" : "s"}
+            </Button>
+          </div>
+          <div className="grid max-h-40 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+            {data.items.filter((item) => item.status !== "archived").map((item) => (
+              <label key={`bulk-${item.id}`} className="flex items-center gap-2 rounded-md border p-2 text-sm">
+                <input type="checkbox" className="accent-primary" checked={bulkClients.includes(item.id)}
+                  onChange={(event) => setBulkClients((prev) => event.target.checked
+                    ? [...prev, item.id] : prev.filter((id) => id !== item.id))} />
+                {item.title}
+              </label>
+            ))}
+          </div>
+          {bulkAssignment.isError && <p role="alert" className="text-sm text-destructive">{message(bulkAssignment.error)}</p>}
+          {bulkAssignment.isSuccess && <p role="status" className="text-sm text-muted-foreground">Client assignments saved.</p>}
+        </section>
+      )}
       {data && module === "clients" && data.items.length > 0 && (
         <div className="space-y-2 rounded-xl border bg-card p-4 sm:max-w-lg">
           <Label htmlFor="client-directory-search">Find a client</Label>
@@ -472,6 +589,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
       {data &&
         module !== "calendar" &&
         module !== "pipeline" &&
+        module !== "attendance" &&
         (visibleItems.length ? (
           <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
             {visibleItems.map(renderItem)}
@@ -567,8 +685,16 @@ function Fields({
               Shared with Founder and Members in Client Information.
             </p>
           </div>
-          {data.role === "founder" &&
-            select("assignee_id", "Assigned to", data.people, "Unassigned")}
+          {data.role === "founder" && (
+            <div className="space-y-2 sm:col-span-2">
+              <Label>Assign to team members (select multiple)</Label>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {data.people.map((person) => <label key={person.id} className="flex items-center gap-2 rounded-md border p-2 text-sm">
+                  <input type="checkbox" name="assignee_ids" value={person.id} className="accent-primary" />{person.name}
+                </label>)}
+              </div>
+            </div>
+          )}
         </>
       )}
       {module === "pipeline" && (
@@ -619,13 +745,14 @@ function Fields({
       )}
       {(module === "tasks" || module === "calendar") && (
         <>
-          {field(
-            "title",
-            module === "tasks" ? "Task title" : "Content title",
-            "text",
-            true,
-            festival?.name,
-          )}
+          {module === "tasks" ? (
+            <div className="space-y-1 sm:col-span-2">
+              <Label htmlFor="titles">Tasks (one task per line)</Label>
+              <textarea id="titles" name="titles" required rows={5} className={`${chooseClass} min-h-32 p-3`}
+                placeholder={"Edit restaurant reel\nDesign 2 graphics\nPrepare monthly report"} />
+              <p className="text-xs text-muted-foreground">Each line becomes a separate task. Maximum 30 tasks.</p>
+            </div>
+          ) : field("title", "Content title", "text", true, festival?.name)}
           {select(
             "client_id",
             "Client",
@@ -633,8 +760,16 @@ function Fields({
             module === "calendar" ? "Select a client" : "No client",
             module === "calendar",
           )}
-          {data.role === "founder" &&
-            select("assignee_id", "Assigned to", data.people, "Unassigned")}
+          {data.role === "founder" && (module === "tasks" ? (
+            <div className="space-y-2 sm:col-span-2">
+              <Label>Assign tasks to (select multiple)</Label>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {data.people.map((person) => <label key={person.id} className="flex items-center gap-2 rounded-md border p-2 text-sm">
+                  <input type="checkbox" name="assignee_ids" value={person.id} className="accent-primary" />{person.name}
+                </label>)}
+              </div>
+            </div>
+          ) : select("assignee_id", "Assigned to", data.people, "Unassigned"))}
           {module === "calendar" && !data.clients.length && (
             <p className="text-sm text-muted-foreground">
               Assign an active client before creating a content item.

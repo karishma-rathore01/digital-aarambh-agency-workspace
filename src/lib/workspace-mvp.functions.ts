@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   assignmentSchema,
+  bulkClientAssignmentSchema,
   attendanceTimeEditSchema,
   createSchema,
   deleteWorkspaceRecordSchema,
@@ -16,6 +17,7 @@ import {
   weeklyWorkSchema,
   updateSchema,
   urgentCreateSchema,
+  urgentPinSchema,
   urgentResolveSchema,
 } from "./workspace-mvp";
 
@@ -51,6 +53,14 @@ export const assignWorkspaceItem = createServerFn({ method: "POST" })
     await assignItem(context, data);
   });
 
+export const assignMultipleClients = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => bulkClientAssignmentSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { assignClientsBulk } = await import("./workspace-mvp.server");
+    await assignClientsBulk(context, data.member_id, data.client_ids);
+  });
+
 export const listWorkspaceUrgent = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -64,6 +74,14 @@ export const publishWorkspaceUrgent = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { publishUrgentNotice } = await import("./workspace-mvp.server");
     await publishUrgentNotice(context, data);
+  });
+
+export const pinWorkspaceUrgent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => urgentPinSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { pinUrgentNotice } = await import("./workspace-mvp.server");
+    await pinUrgentNotice(context, data.id, data.pinned);
   });
 
 export const resolveWorkspaceUrgent = createServerFn({ method: "POST" })

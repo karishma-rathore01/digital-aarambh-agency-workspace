@@ -5,6 +5,8 @@ import {
   attendanceTimeEditSchema,
   canUpdateStatus,
   createSchema,
+  bulkClientAssignmentSchema,
+  urgentPinSchema,
   deleteWorkspaceRecordSchema,
   listSchema,
   monthBounds,
@@ -68,6 +70,18 @@ describe("workspace input rules", () => {
     expect(createSchema.safeParse({ ...base, email: "not-an-email" }).success).toBe(false);
     expect(createSchema.safeParse({ ...base, client_information: "Initial client brief" }).success).toBe(true);
     expect(createSchema.safeParse({ ...base, client_information: "x".repeat(4001) }).success).toBe(false);
+  });
+
+  it("validates multiple tasks, multiple assignees and bulk client assignments", () => {
+    const id = "9b922878-f8bf-4d82-80c9-dc40d2038bde";
+    expect(createSchema.safeParse({ module: "tasks", titles: ["Edit reel", "Design banner"], assignee_ids: [id] }).success).toBe(true);
+    expect(createSchema.safeParse({ module: "tasks", titles: [] }).success).toBe(false);
+    expect(createSchema.safeParse({ module: "tasks", titles: [" "] }).success).toBe(false);
+    expect(createSchema.safeParse({ module: "tasks", titles: Array(31).fill("Task") }).success).toBe(false);
+    expect(createSchema.safeParse({ module: "clients", business_name: "Studio", category: "Other", assignee_ids: [id] }).success).toBe(true);
+    expect(bulkClientAssignmentSchema.safeParse({ member_id: id, client_ids: [id] }).success).toBe(true);
+    expect(bulkClientAssignmentSchema.safeParse({ member_id: id, client_ids: [] }).success).toBe(false);
+    expect(urgentPinSchema.safeParse({ id, pinned: true }).success).toBe(true);
   });
 
   it("retires Meetings without changing the Shoots module", () => {
@@ -175,36 +189,31 @@ describe("workspace server authorization", () => {
     expect(api.from).not.toHaveBeenCalled();
   });
 
-  it("filters a member's task list to their own account without a PIN", async () => {
-    const q = { select: vi.fn(), eq: vi.fn(), order: vi.fn() };
-    q.select.mockReturnValue(q);
-    q.eq.mockReturnValue(q);
-    q.order.mockReturnValueOnce(q).mockResolvedValueOnce({ data: [], error: null });
-    const clientQuery = { select: vi.fn(), eq: vi.fn(), neq: vi.fn(), order: vi.fn() };
-    clientQuery.select.mockReturnValue(clientQuery);
-    clientQuery.eq.mockReturnValue(clientQuery);
-    clientQuery.neq.mockReturnValue(clientQuery);
-    clientQuery.order.mockResolvedValue({ data: [], error: null });
-    api.from.mockReturnValueOnce(q).mockReturnValueOnce(clientQuery);
+  it("filters a member's task list using the many-to-many assignment table", async () => {
+    const taskAssignments = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockResolvedValue({ data: [], error: null }),
+    };
+    const ownedClients = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockResolvedValue({ data: [], error: null }),
+    };
+    api.from.mockReturnValueOnce(taskAssignments).mockReturnValueOnce(ownedClients);
     expect(await listItems(ctx("member"), "tasks")).toMatchObject({ role: "member", items: [] });
+    expect(taskAssignments.eq).toHaveBeenCalledWith("member_id", "my-account");
     expect(api.pin).not.toHaveBeenCalled();
-    expect(q.eq).toHaveBeenCalledWith("assignee_id", "my-account");
   });
 
-  it("updates member tasks only when assigned to the signed-in account", async () => {
-    const q = { update: vi.fn(), eq: vi.fn(), select: vi.fn(), maybeSingle: vi.fn() };
-    q.update.mockReturnValue(q);
-    q.eq.mockReturnValue(q);
-    q.select.mockReturnValue(q);
-    q.maybeSingle.mockResolvedValue({ data: null, error: null });
+  it("blocks task updates by members who are not assigned", async () => {
+    const q = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockResolvedValue({ data: [], error: null }),
+    };
     api.from.mockReturnValue(q);
-    await expect(
-      updateItem(ctx("member"), { module: "tasks", id: "elsewhere", status: "done" }),
-    ).rejects.toThrow("unavailable");
-    expect(q.eq.mock.calls).toEqual([
-      ["id", "elsewhere"],
-      ["assignee_id", "my-account"],
-    ]);
+    await expect(updateItem(ctx("member"), {
+      module: "tasks", id: "elsewhere", status: "done",
+    })).rejects.toThrow("not assigned");
+    expect(q.eq).toHaveBeenCalledWith("member_id", "my-account");
   });
 });
 
@@ -216,7 +225,7 @@ describe("team operations permissions", () => {
     q.select.mockReturnValue(q);
     q.eq.mockReturnValue(q);
     q.neq.mockReturnValue(q);
-    q.order.mockReturnValueOnce(q).mockResolvedValue({ data: rows, error: null });
+    q.order.mockReturnValue(q);
     Object.assign(q, {
       then: (done: (value: unknown) => void) =>
         Promise.resolve({ data: rows, error: null }).then(done),
@@ -339,28 +348,39 @@ describe("team operations permissions", () => {
     expect(insert).toHaveBeenCalledWith({ title: "Inbound lead", assignee_id: "my-account" });
   });
 
-  it("saves new client notes as shared information, never Founder-only notes", async () => {
+  it("saves new client notes as shared information and adds the creator's assignment", async () => {
     const clientId = "9b922878-f8bf-4d82-80c9-dc40d2038bde";
-    const created = { id: clientId };
     const clientInsert = vi.fn().mockReturnValue({
-      select: () => ({ single: async () => ({ data: created, error: null }) }),
+      select: () => ({ single: async () => ({ data: { id: clientId }, error: null }) }),
     });
-    const infoInsert = vi.fn().mockResolvedValue({ error: null });
-    api.from.mockImplementation((table: string) =>
-      table === "clients" ? { insert: clientInsert } : { insert: infoInsert },
-    );
+    const roleQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { user_id: "my-account" }, error: null }),
+    };
+    const mappingDelete = vi.fn().mockResolvedValue({ error: null });
+    const mappingInsert = vi.fn().mockResolvedValue({ error: null });
+    const infoUpsert = vi.fn().mockResolvedValue({ error: null });
+    api.from.mockImplementation((table: string) => {
+      if (table === "clients") return { insert: clientInsert };
+      if (table === "user_roles") return roleQuery;
+      if (table === "workspace_client_assignees") return {
+        delete: () => ({ eq: mappingDelete }), insert: mappingInsert,
+      };
+      if (table === "workspace_client_notes") return { upsert: infoUpsert };
+      throw new Error(`Unexpected table ${table}`);
+    });
     await createItem(ctx("member"), {
-      module: "clients",
-      business_name: "Example Studio",
-      category: "Other",
+      module: "clients", business_name: "Example Studio", category: "Other",
       client_information: "Prefers morning shoots",
     });
     expect(clientInsert).toHaveBeenCalledWith({
       business_name: "Example Studio", category: "Other", assignee_id: "my-account",
     });
-    expect(infoInsert).toHaveBeenCalledWith({
+    expect(mappingInsert).toHaveBeenCalledWith([{ client_id: clientId, member_id: "my-account" }]);
+    expect(infoUpsert).toHaveBeenCalledWith({
       client_id: clientId, info: "Prefers morning shoots",
-    });
+    }, { onConflict: "client_id" });
   });
 
   it("background dashboard refresh does not extend the Founder's PIN session", async () => {

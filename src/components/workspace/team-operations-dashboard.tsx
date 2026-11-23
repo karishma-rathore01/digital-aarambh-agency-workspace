@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, Pin, PinOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   listWorkspaceTeamWork,
   listWorkspaceUrgent,
+  pinWorkspaceUrgent,
   publishWorkspaceUrgent,
   resolveWorkspaceUrgent,
 } from "@/lib/workspace-mvp.functions";
@@ -20,6 +21,7 @@ export function UrgentWork() {
   const list = useServerFn(listWorkspaceUrgent);
   const publish = useServerFn(publishWorkspaceUrgent);
   const resolve = useServerFn(resolveWorkspaceUrgent);
+  const pin = useServerFn(pinWorkspaceUrgent);
   const [open, setOpen] = useState(false);
   const [validation, setValidation] = useState("");
   const key = ["workspace-mvp", "urgent", role];
@@ -38,6 +40,7 @@ export function UrgentWork() {
       await client.invalidateQueries({ queryKey: key });
     },
   });
+  const togglePin = useMutation({ mutationFn: pin, onSuccess: () => client.invalidateQueries({ queryKey: key }) });
   const close = useMutation({
     mutationFn: resolve,
     onSuccess: () => client.invalidateQueries({ queryKey: key }),
@@ -118,7 +121,7 @@ export function UrgentWork() {
           </button>
         </p>
       )}
-      {(add.isError || close.isError) && (
+      {(add.isError || close.isError || togglePin.isError) && (
         <p role="alert" className="text-sm text-destructive">
           Unable to update urgent work.
         </p>
@@ -132,18 +135,20 @@ export function UrgentWork() {
           className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3"
         >
           <div>
-            <p className="font-semibold">{notice.title}</p>
+            <p className="flex items-center gap-2 font-semibold">{notice.is_pinned && <Pin className="size-4 text-primary" />} {notice.title}</p>
             {notice.due_on && <p className="text-xs text-muted-foreground">Due {notice.due_on}</p>}
           </div>
           {role === "founder" && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={close.isPending}
-              onClick={() => close.mutate({ data: { id: notice.id } })}
-            >
-              Resolve
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant={notice.is_pinned ? "secondary" : "outline"}
+                disabled={togglePin.isPending}
+                onClick={() => togglePin.mutate({ data: { id: notice.id, pinned: !notice.is_pinned } })}>
+                {notice.is_pinned ? <PinOff className="mr-1 size-3" /> : <Pin className="mr-1 size-3" />}
+                {notice.is_pinned ? "Unpin" : "Pin"}
+              </Button>
+              <Button size="sm" variant="outline" disabled={close.isPending}
+                onClick={() => close.mutate({ data: { id: notice.id } })}>Resolve</Button>
+            </div>
           )}
         </div>
       ))}

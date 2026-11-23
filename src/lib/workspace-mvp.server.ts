@@ -105,27 +105,66 @@ async function validateWorkspaceUser(id: string) {
   if (!data) throw new Error("Select a user with a workspace role.");
 }
 
+async function memberAssignments(table: "workspace_client_assignees" | "workspace_task_assignees", userId: string) {
+  const column = table === "workspace_client_assignees" ? "client_id" : "task_id";
+  const { data, error } = await db().from(table).select(column).eq("member_id", userId);
+  if (error) failed("read assigned records");
+  return data.map((row) => String(row[column]));
+}
+
 async function assignedClients(id: string): Promise<Choice[]> {
-  const { data, error } = await db()
-    .from("clients")
-    .select("id,business_name")
-    .eq("assignee_id", id)
-    .neq("status", "archived")
-    .order("business_name");
+  const clientIds = await memberAssignments("workspace_client_assignees", id);
+  if (!clientIds.length) return [];
+  const { data, error } = await db().from("clients")
+    .select("id,business_name").in("id", clientIds)
+    .neq("status", "archived").order("business_name");
   if (error) failed("load assigned clients");
   return data.map((row) => ({ id: row.id, name: row.business_name }));
 }
 
 async function validateAssignedClient(userId: string, clientId: string) {
-  const { data, error } = await db()
-    .from("clients")
-    .select("id")
-    .eq("id", clientId)
-    .eq("assignee_id", userId)
-    .neq("status", "archived")
-    .maybeSingle();
+  const ids = await memberAssignments("workspace_client_assignees", userId);
+  if (!ids.includes(clientId))
+    throw new Error("Choose one of your assigned active clients.");
+  const { data, error } = await db().from("clients").select("status")
+    .eq("id", clientId).maybeSingle();
   if (error) failed("verify assigned client");
-  if (!data) throw new Error("Choose one of your assigned active clients.");
+  if (!data || data.status === "archived")
+    throw new Error("Choose one of your assigned active clients.");
+}
+
+async function writeAssignees(
+  table: "workspace_client_assignees" | "workspace_task_assignees",
+  column: "client_id" | "task_id",
+  recordId: string,
+  people: string[],
+) {
+  const ids = [...new Set(people)];
+  for (const id of ids) await validateWorkspaceUser(id);
+  const { error: deleteError } = await db().from(table).delete().eq(column, recordId);
+  if (deleteError) failed("replace assignments");
+  if (ids.length) {
+    const { error } = await db().from(table).insert(
+      ids.map((member_id) => ({ [column]: recordId, member_id })),
+    );
+    if (error) failed("save assignments");
+  }
+}
+
+async function assignmentMap(
+  table: "workspace_client_assignees" | "workspace_task_assignees",
+  column: "client_id" | "task_id",
+  ids: string[],
+) {
+  const map = new Map<string, string[]>();
+  if (!ids.length) return map;
+  const { data, error } = await db().from(table).select(`${column},member_id`).in(column, ids);
+  if (error) failed("load record assignments");
+  for (const row of data) {
+    const id = String(row[column]);
+    map.set(id, [...(map.get(id) ?? []), String(row.member_id)]);
+  }
+  return map;
 }
 
 export async function listItems(
@@ -144,8 +183,10 @@ export async function listItems(
     if (role === "member") query = query.neq("status", "archived");
     const { data, error } = await query.order("created_at", { ascending: false });
     if (error) failed("list clients");
+    const clientAssignments = await assignmentMap("workspace_client_assignees", "client_id", data.map((row) => row.id));
     view.items = data.map((row) => ({
       id: row.id,
+      assignee_ids: clientAssignments.get(row.id) ?? [],
       title: row.business_name,
       detail: [row.category, row.location].filter(Boolean).join(" · "),
       status: row.status,
@@ -243,7 +284,16 @@ export async function listItems(
     ? "id,title,client_id,assignee_id,due_on,status"
     : "id,title,client_id,assignee_id,scheduled_on,channel,status,is_graphic";
   let query = db().from(tables[module]).select(columns);
-  if (role === "member") query = query.eq("assignee_id", ctx.userId);
+  if (role === "member") {
+    if (isTask) {
+      const taskIds = await memberAssignments("workspace_task_assignees", ctx.userId);
+      if (!taskIds.length) {
+        view.clients = await assignedClients(ctx.userId);
+        return view;
+      }
+      query = query.in("id", taskIds);
+    } else query = query.eq("assignee_id", ctx.userId);
+  }
   if (!isTask && month) {
     const [start, end] = monthBounds(month);
     query = query.gte("scheduled_on", start).lt("scheduled_on", end);
@@ -261,7 +311,9 @@ export async function listItems(
     channel?: string;
     is_graphic?: boolean;
   }>;
+  const taskAssignments = isTask ? await assignmentMap("workspace_task_assignees", "task_id", assigned.map((row) => row.id)) : new Map<string, string[]>();
   view.items = assigned.map((row) => ({
+    assignee_ids: isTask ? taskAssignments.get(row.id) ?? [] : undefined,
     id: row.id,
     title: row.title,
     detail: row.channel ?? null,
@@ -273,6 +325,7 @@ export async function listItems(
   }));
   if (role === "founder") Object.assign(view, await options());
   else {
+    if (isTask) view.people = (await options()).people;
     const ids = [
       ...new Set(
         view.items.map((item) => item.client_id).filter((value): value is string => Boolean(value)),
@@ -332,41 +385,40 @@ export async function createItem(ctx: PinContext, input: CreateItem) {
     if (error) failed("save attendance");
     return;
   }
+  if (input.module === "tasks") {
+    const people = role === "member" ? [ctx.userId] : [...new Set(input.assignee_ids ?? [])];
+    for (const person of people) await validateWorkspaceUser(person);
+    if (role === "member" && input.client_id)
+      await validateAssignedClient(ctx.userId, input.client_id);
+    for (const title of input.titles) {
+      const { data: task, error } = await db().from("workspace_tasks").insert({
+        title, client_id: input.client_id ?? null,
+        assignee_id: people[0] ?? null, due_on: input.due_on ?? null,
+      }).select("id").single();
+      if (error || !task) failed("create task");
+      if (people.length) await writeAssignees("workspace_task_assignees", "task_id", task.id, people);
+    }
+    return;
+  }
   const assignee_id = role === "member" ? ctx.userId : (input.assignee_id ?? null);
   if (role === "founder" && assignee_id) await validateWorkspaceUser(assignee_id);
   if (role === "member" && "client_id" in input && input.client_id) {
     await validateAssignedClient(ctx.userId, input.client_id);
   }
-  // Client Notes in the creation form use the shared Client Information field,
-  // not the existing Founder-only notes column.
-  if (input.module === "clients" && input.client_information) {
-    const client_information = input.client_information;
-    const clientFields = Object.fromEntries(
-      Object.entries(input).filter(
-        ([key, value]) =>
-          key !== "module" && key !== "client_information" && key !== "assignee_id" && value !== undefined,
-      ),
-    );
-    const { data: created, error: createError } = await db()
-      .from("clients")
-      .insert({
-        ...clientFields,
-        assignee_id,
-      })
-      .select("id")
-      .single();
-    if (createError || !created) failed("create client");
-    const { error: informationError } = await db()
-      .from("workspace_client_notes")
-      .insert({ client_id: created.id, info: client_information });
-    if (informationError) {
-      // Avoid leaving a new client behind when its supplied notes could not save.
-      const { error: rollbackError } = await db()
-        .from("clients")
-        .delete()
-        .eq("id", created.id);
-      if (rollbackError) console.error("[workspace] client creation rollback failed");
-      failed("save new client information");
+  if (input.module === "clients") {
+    const people = role === "member" ? [ctx.userId] : [...new Set(input.assignee_ids ?? (assignee_id ? [assignee_id] : []))];
+    for (const person of people) await validateWorkspaceUser(person);
+    const fields = Object.fromEntries(Object.entries(input).filter(
+      ([key, value]) => !["module", "client_information", "assignee_id", "assignee_ids"].includes(key) && value !== undefined,
+    ));
+    const { data: created, error } = await db().from("clients")
+      .insert({ ...fields, assignee_id: people[0] ?? null }).select("id").single();
+    if (error || !created) failed("create client");
+    if (people.length) await writeAssignees("workspace_client_assignees", "client_id", created.id, people);
+    if (input.client_information) {
+      const { error: notesError } = await db().from("workspace_client_notes")
+        .upsert({ client_id: created.id, info: input.client_information }, { onConflict: "client_id" });
+      if (notesError) failed("save new client information");
     }
     return;
   }
@@ -390,22 +442,52 @@ export async function assignItem(ctx: PinContext, input: Assignment) {
   // Do not use member-readable module access to authorize reassignment.
   await roleFor(ctx, "team");
   if (input.assignee_id) await validateWorkspaceUser(input.assignee_id);
+  const people = input.module === "clients"
+    ? [...new Set(input.assignee_ids ?? (input.assignee_id ? [input.assignee_id] : []))]
+    : (input.assignee_id ? [input.assignee_id] : []);
+  for (const person of people) await validateWorkspaceUser(person);
   const { data, error } = await db()
     .from(tables[input.module])
-    .update({ assignee_id: input.assignee_id })
+    .update({ assignee_id: people[0] ?? null })
     .eq("id", input.id)
     .select("id")
     .maybeSingle();
   if (error) failed("assign item");
   if (!data) throw new Error("This item is unavailable.");
+  if (input.module === "clients")
+    await writeAssignees("workspace_client_assignees", "client_id", input.id, people);
+}
+
+export async function assignClientsBulk(ctx: PinContext, memberId: string, clientIds: string[]) {
+  await roleFor(ctx, "team");
+  await validateWorkspaceUser(memberId);
+  const ids = [...new Set(clientIds)];
+  const { data: clients, error } = await db().from("clients")
+    .select("id,assignee_id,status").in("id", ids);
+  if (error) failed("load bulk client assignments");
+  if (clients.length !== ids.length || clients.some((client) => client.status === "archived"))
+    throw new Error("Select existing, non-archived clients.");
+  const { error: insertError } = await db().from("workspace_client_assignees")
+    .upsert(ids.map((client_id) => ({ client_id, member_id: memberId })),
+      { onConflict: "client_id,member_id", ignoreDuplicates: true });
+  if (insertError) failed("assign multiple clients");
+  for (const client of clients) {
+    if (!client.assignee_id) {
+      const { error: updateError } = await db().from("clients")
+        .update({ assignee_id: memberId })
+        .eq("id", client.id).is("assignee_id", null);
+      if (updateError) failed("update client primary assignee");
+    }
+  }
 }
 
 export async function listUrgentNotices(ctx: PinContext): Promise<UrgentNotice[]> {
   await roleFor(ctx, "overview", true);
   const { data, error } = await db()
     .from("workspace_urgent")
-    .select("id,title,due_on")
+    .select("id,title,due_on,is_pinned")
     .eq("status", "active")
+    .order("is_pinned", { ascending: false })
     .order("due_on")
     .order("created_at", { ascending: false });
   if (error) failed("read urgent work");
@@ -421,6 +503,15 @@ export async function publishUrgentNotice(
     .from("workspace_urgent")
     .insert({ title: input.title, due_on: input.due_on ?? null });
   if (error) failed("publish urgent work");
+}
+
+export async function pinUrgentNotice(ctx: PinContext, id: string, pinned: boolean) {
+  await roleFor(ctx, "team");
+  const { data, error } = await db().from("workspace_urgent")
+    .update({ is_pinned: pinned }).eq("id", id).eq("status", "active")
+    .select("id").maybeSingle();
+  if (error) failed("pin urgent work");
+  if (!data) throw new Error("This urgent work is no longer active.");
 }
 
 export async function resolveUrgentNotice(ctx: PinContext, id: string) {
@@ -689,7 +780,10 @@ export async function updateItem(ctx: PinContext, input: UpdateItem) {
     .eq("id", input.id);
   if (isSchedule(input.module)) query = query.eq("kind", input.module);
   if (role === "member") {
-    query = query.eq("assignee_id", ctx.userId);
+    if (input.module === "tasks") {
+      const ids = await memberAssignments("workspace_task_assignees", ctx.userId);
+      if (!ids.includes(input.id)) throw new Error("This task is not assigned to you.");
+    } else query = query.eq("assignee_id", ctx.userId);
     if (isSchedule(input.module)) query = query.neq("status", "cancelled");
     if (input.module === "calendar") query = query.in("status", ["planned", "in_review"]);
   }

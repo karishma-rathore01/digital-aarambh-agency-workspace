@@ -77,6 +77,7 @@ export const createSchema = z.discriminatedUnion("module", [
     joined_on: date.optional(),
     client_information: z.string().trim().max(clientInformationLimit).optional(),
     assignee_id: id.optional(),
+    assignee_ids: z.array(id).max(50).optional(),
   }),
   z.object({
     module: z.literal("pipeline"),
@@ -96,9 +97,9 @@ export const createSchema = z.discriminatedUnion("module", [
   z.object({ module: z.literal("team"), email: z.string().trim().max(254).email() }),
   z.object({
     module: z.literal("tasks"),
-    title,
+    titles: z.array(title).min(1).max(30),
     client_id: id.optional(),
-    assignee_id: id.optional(),
+    assignee_ids: z.array(id).max(50).optional(),
     due_on: date.optional(),
   }),
   z.object({
@@ -131,11 +132,14 @@ export const assignmentSchema = z.object({
   module: z.enum(["clients", "pipeline"]),
   id,
   assignee_id: id.nullable(),
+  assignee_ids: z.array(id).max(50).optional(),
 });
+export const bulkClientAssignmentSchema = z.object({ member_id: id, client_ids: z.array(id).min(1).max(50) });
 export const urgentCreateSchema = z.object({ title, due_on: date.optional() });
 export const urgentResolveSchema = z.object({ id });
+export const urgentPinSchema = z.object({ id, pinned: z.boolean() });
 export type Assignment = z.infer<typeof assignmentSchema>;
-export type UrgentNotice = { id: string; title: string; due_on: string | null };
+export type UrgentNotice = { id: string; title: string; due_on: string | null; is_pinned: boolean };
 export type TeamWork = {
   member_id: string;
   member_name: string;
@@ -153,6 +157,7 @@ export type Item = {
   date?: string | null;
   client_id?: string | null;
   assignee_id?: string | null;
+  assignee_ids?: string[];
   clock_in_at?: string | null;
   clock_out_at?: string | null;
   is_graphic?: boolean;
