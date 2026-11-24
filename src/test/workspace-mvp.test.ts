@@ -3,6 +3,7 @@ import { withOfficeNetwork } from "@/lib/office-network.server";
 import type { PinContext } from "@/lib/founder-pin.server";
 import {
   attendanceTimeEditSchema,
+  salesActivitySchema,
   canUpdateStatus,
   createSchema,
   bulkClientAssignmentSchema,
@@ -82,6 +83,15 @@ describe("workspace input rules", () => {
     expect(bulkClientAssignmentSchema.safeParse({ member_id: id, client_ids: [id] }).success).toBe(true);
     expect(bulkClientAssignmentSchema.safeParse({ member_id: id, client_ids: [] }).success).toBe(false);
     expect(urgentPinSchema.safeParse({ id, pinned: true }).success).toBe(true);
+  });
+
+  it("validates new sales entries and multi-channel content", () => {
+    const client_id = "9b922878-f8bf-4d82-80c9-dc40d2038bde";
+    expect(salesActivitySchema.safeParse({customer_name:"ABC Resort",activity_date:"2026-11-24",activity:"follow_up",remarks:"Send package",next_follow_up:"2026-11-26"}).success).toBe(true);
+    expect(salesActivitySchema.safeParse({customer_name:"",activity_date:"2026-11-24",activity:"no_response"}).success).toBe(false);
+    expect(createSchema.safeParse({module:"calendar",title:"Poster",titles:["Graphic: Poster","Reel: Tour","Story: BTS"],client_id,scheduled_on:"2026-11-24",channels:["instagram","facebook"],content_kind:"graphic"}).success).toBe(true);
+    expect(createSchema.safeParse({module:"calendar",title:"Poster",client_id,scheduled_on:"2026-11-24",channels:[],content_kind:"graphic"}).success).toBe(false);
+    expect(createSchema.safeParse({module:"calendar",title:"Poster",client_id,scheduled_on:"2026-11-24",channels:["instagram"],content_kind:"unclassified"}).success).toBe(false);
   });
 
   it("retires Meetings without changing the Shoots module", () => {

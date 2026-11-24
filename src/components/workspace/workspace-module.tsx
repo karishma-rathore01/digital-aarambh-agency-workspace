@@ -12,7 +12,6 @@ import {
   createWorkspaceItem,
   listWorkspace,
   updateWorkspaceItem,
-  updateWorkspaceGraphicTag,
 } from "@/lib/workspace-mvp.functions";
 import {
   assignmentSchema,
@@ -22,6 +21,7 @@ import {
   categories,
   clientInformationLimit,
   channels,
+  contentKinds,
   clientStatuses,
   contentStatuses,
   createSchema,
@@ -44,13 +44,14 @@ import { ClientDetails } from "./client-details";
 import { OfficeAttendance } from "./office-attendance";
 import { AttendanceTimeEditor } from "./attendance-time-editor";
 import { DeleteRecordButton } from "./delete-record-button";
+import { SalesActivityTracker } from "./sales-activity-tracker";
 import { getRouteApi } from "@tanstack/react-router";
 
 const accountRoute = getRouteApi("/_authenticated");
 
 const actions = {
   clients: "Add client",
-  pipeline: "Add lead",
+  pipeline: "Add Priority Client",
   team: "Enable member",
   tasks: "Add task",
   calendar: "Plan content",
@@ -98,7 +99,6 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const update = useServerFn(updateWorkspaceItem);
   const assign = useServerFn(assignWorkspaceItem);
   const bulkAssign = useServerFn(assignMultipleClients);
-  const tag = useServerFn(updateWorkspaceGraphicTag);
   const monthKey =
     module === "calendar" || module === "attendance" ? format(month, "yyyy-MM") : undefined;
   const currentAttendanceMonth = format(new Date(), "yyyy-MM");
@@ -139,7 +139,6 @@ export function WorkspaceModule({ module }: { module: Module }) {
     },
   });
   const change = useMutation({ mutationFn: update, onSuccess: refresh });
-  const graphic = useMutation({ mutationFn: tag, onSuccess: refresh });
   const assignment = useMutation({ mutationFn: assign, onSuccess: refresh });
   const bulkAssignment = useMutation({
     mutationFn: bulkAssign,
@@ -168,7 +167,16 @@ export function WorkspaceModule({ module }: { module: Module }) {
       String(value).trim(),
     );
     const values: Record<string, unknown> = Object.fromEntries(fields);
-    if (module === "calendar") values["is_graphic"] = values["is_graphic"] === "on";
+    if (module === "calendar") {
+      const raw = new FormData(event.currentTarget);
+      values["channels"] = raw.getAll("channels").map(String);
+      values["titles"] = String(values["titles"] ?? "").split("\n").map((v) => v.trim()).filter(Boolean);
+      values["title"] = (values["titles"] as string[])[0] ?? "";
+    }
+    if (module === "pipeline") {
+      values["titles"] = String(values["titles"] ?? "").split("\n").map((v) => v.trim()).filter(Boolean);
+      values["title"] = (values["titles"] as string[])[0] ?? "";
+    }
     if (module === "tasks") {
       values["titles"] = String(values["titles"] ?? "").split("\n").map((value) => value.trim()).filter(Boolean);
       delete values["title"];
@@ -274,45 +282,6 @@ export function WorkspaceModule({ module }: { module: Module }) {
             />
           </div>
         )}
-        {module === "calendar" && (
-          <label className="mt-3 flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="accent-primary"
-              checked={item.is_graphic ?? false}
-              disabled={
-                graphic.isPending ||
-                (!isFounder && !["planned", "in_review"].includes(item.status ?? ""))
-              }
-              onChange={(event) =>
-                graphic.mutate({ data: { id: item.id, is_graphic: event.target.checked } })
-              }
-            />
-            Graphic
-          </label>
-        )}
-        {isFounder && module === "clients" && (
-          <div className="mt-3 space-y-2">
-            <Label>Assigned team members</Label>
-            <div className="flex flex-wrap gap-2">
-              {data.people.map((person) => (
-                <label key={`${item.id}-${person.id}`} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs">
-                  <input type="checkbox" className="accent-primary" disabled={assignment.isPending}
-                    checked={(item.assignee_ids ?? []).includes(person.id)}
-                    onChange={(event) => {
-                      const ids = new Set(item.assignee_ids ?? []);
-                      if (event.target.checked) ids.add(person.id); else ids.delete(person.id);
-                      assignment.mutate({ data: {
-                        module: "clients", id: item.id,
-                        assignee_id: [...ids][0] ?? null, assignee_ids: [...ids],
-                      } });
-                    }} />
-                  {person.name}
-                </label>
-              ))}
-            </div>
-          </div>
-        )}
         {isFounder && module === "pipeline" && (
           <div className="mt-3 space-y-1">
             <Label htmlFor={`assignment-${item.id}`}>Assigned to</Label>
@@ -403,11 +372,6 @@ export function WorkspaceModule({ module }: { module: Module }) {
         </p>
       )}
       {module === "attendance" && role === "member" && <OfficeAttendance memberId={user.id} />}
-      {graphic.isError && (
-        <p role="alert" className="text-sm text-destructive">
-          {message(graphic.error)}
-        </p>
-      )}
       {change.isError && (
         <p role="alert" className="text-sm text-destructive">
           {message(change.error)}
@@ -531,6 +495,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
           </div>
         </section>
       )}
+      {data && module === "pipeline" && <SalesActivityTracker founder={data.role === "founder"} />}
       {data && module === "pipeline" && (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           {stages.map((stage) => {
@@ -716,7 +681,12 @@ function Fields({
       )}
       {module === "pipeline" && (
         <>
-          {field("title", "Lead or business name", "text", true)}
+          <div className="space-y-1 sm:col-span-2">
+            <Label htmlFor="priority-titles">Priority clients (one per line)</Label>
+            <textarea id="priority-titles" name="titles" className={`${chooseClass} min-h-28 p-3`} required rows={4}
+              placeholder={"ABC Resort\nXYZ Interiors\nPQR Cafe"}/>
+            <p className="text-xs text-muted-foreground">Add up to 30 priority clients at once. Old priority clients remain in the list below.</p>
+          </div>
           {field("contact", "Contact details")}
           {field("follow_up", "Follow-up date", "date")}
           {data.role === "founder" &&
@@ -769,7 +739,12 @@ function Fields({
                 placeholder={"Edit restaurant reel\nDesign 2 graphics\nPrepare monthly report"} />
               <p className="text-xs text-muted-foreground">Each line becomes a separate task. Maximum 30 tasks.</p>
             </div>
-          ) : field("title", "Content title", "text", true, festival?.name)}
+          ) : <div className="space-y-1 sm:col-span-2">
+            <Label htmlFor="content-titles">Content items (one per line)</Label>
+            <textarea id="content-titles" name="titles" rows={5} required className={`${chooseClass} min-h-32 p-3`}
+              defaultValue={festival?.name} placeholder={"Graphic: Festival poster\nReel: Product walkthrough\nStory: Behind the scenes"}/>
+            <p className="text-xs text-muted-foreground">Maximum 30 items. Use "Graphic: title", "Reel: title" or "Story: title" for different types in one batch. Unprefixed lines use the type selected below.</p>
+          </div>}
           {select(
             "client_id",
             "Client",
@@ -789,7 +764,7 @@ function Fields({
           ) : select("assignee_id", "Assigned to", data.people, "Unassigned"))}
           {module === "calendar" && !data.clients.length && (
             <p className="text-sm text-muted-foreground">
-              Assign an active client before creating a content item.
+              No active clients found. Set a client status to Active before planning content.
             </p>
           )}
           {module === "tasks" ? (
@@ -797,11 +772,13 @@ function Fields({
           ) : (
             <>
               {field("scheduled_on", "Scheduled date", "date", true, festival?.date)}
-              {select("channel", "Channel", basic(channels), undefined, true, "instagram")}
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="is_graphic" className="accent-primary" /> Count as a
-                client graphic
-              </label>
+              {select("content_kind", "Content type", basic(contentKinds), undefined, true, "graphic")}
+              <div className="space-y-2 sm:col-span-2">
+                <Label>Channels (select multiple)</Label>
+                <div className="flex flex-wrap gap-3">{channels.map((channel)=><label key={channel} className="flex items-center gap-2 rounded-md border p-2 text-sm">
+                  <input name="channels" type="checkbox" value={channel} defaultChecked={channel === "instagram"} className="accent-primary"/>{label(channel)}
+                </label>)}</div>
+              </div>
             </>
           )}
         </>

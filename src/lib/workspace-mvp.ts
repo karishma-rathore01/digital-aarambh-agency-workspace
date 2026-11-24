@@ -36,6 +36,8 @@ export const categories = [
   "Interior Design",
   "Other",
 ] as const;
+export const contentKinds = ["graphic", "reel", "story"] as const;
+export const salesActivities = ["new_call", "follow_up", "interested", "not_interested", "no_response", "details_shared"] as const;
 export const channels = ["instagram", "facebook", "linkedin", "youtube", "other"] as const;
 const date = z.string().date();
 const id = z.string().uuid();
@@ -82,6 +84,7 @@ export const createSchema = z.discriminatedUnion("module", [
   z.object({
     module: z.literal("pipeline"),
     title,
+    titles: z.array(title).min(1).max(30).optional(),
     contact: optionalText,
     follow_up: date.optional(),
     assignee_id: id.optional(),
@@ -105,11 +108,13 @@ export const createSchema = z.discriminatedUnion("module", [
   z.object({
     module: z.literal("calendar"),
     title,
+    titles: z.array(title).min(1).max(30).optional(),
     client_id: id,
     assignee_id: id.optional(),
     scheduled_on: date,
-    channel: z.enum(channels),
-    is_graphic: z.boolean().optional(),
+    channel: z.enum(channels).optional(),
+    channels: z.array(z.enum(channels)).min(1).max(channels.length),
+    content_kind: z.enum(contentKinds),
   }),
 ]);
 
@@ -161,6 +166,8 @@ export type Item = {
   clock_in_at?: string | null;
   clock_out_at?: string | null;
   is_graphic?: boolean;
+  channels?: string[];
+  content_kind?: string;
 };
 export type Choice = { id: string; name: string };
 export type WorkspaceView = {
@@ -259,3 +266,17 @@ export const deleteWorkspaceRecordSchema = z.object({
   id,
 });
 export type DeleteWorkspaceRecord = z.infer<typeof deleteWorkspaceRecordSchema>;
+
+export const salesActivitySchema = z.object({
+  customer_name: title,
+  contact: optionalText,
+  activity_date: date,
+  activity: z.enum(salesActivities),
+  remarks: z.string().trim().max(2000).optional(),
+  next_follow_up: date.optional(),
+});
+export const salesActivityListSchema = z.object({
+  month: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/),
+});
+export type SalesActivityInput = z.infer<typeof salesActivitySchema>;
+export type SalesActivityRecord = SalesActivityInput & { id: string; member_id: string; posted_by: string; created_at: string };

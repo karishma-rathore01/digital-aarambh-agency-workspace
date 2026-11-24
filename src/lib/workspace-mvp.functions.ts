@@ -2,6 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   assignmentSchema,
+  salesActivitySchema,
+  salesActivityListSchema,
   bulkClientAssignmentSchema,
   attendanceTimeEditSchema,
   createSchema,
@@ -177,4 +179,20 @@ export const createOfficeChallenge = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { newOfficeChallenge } = await import("./workspace-mvp.server");
     return newOfficeChallenge(context, data.purpose);
+  });
+
+export const listWorkspaceSalesActivity = createServerFn({method:"POST"})
+  .middleware([requireSupabaseAuth])
+  .validator((value:unknown) => salesActivityListSchema.parse(value))
+  .handler(async ({context,data}) => {
+    const {listSalesActivity} = await import("./workspace-mvp.server");
+    return listSalesActivity(context,data.month);
+  });
+
+export const createWorkspaceSalesActivity = createServerFn({method:"POST"})
+  .middleware([requireSupabaseAuth])
+  .validator((value:unknown) => salesActivitySchema.parse(value))
+  .handler(async ({context,data}) => {
+    const {addSalesActivity} = await import("./workspace-mvp.server");
+    await addSalesActivity(context,data);
   });

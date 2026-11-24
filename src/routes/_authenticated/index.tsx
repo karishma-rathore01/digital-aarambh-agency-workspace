@@ -4,6 +4,7 @@ import { FounderAttendance, OfficeAttendance } from "@/components/workspace/offi
 import { ArrowUpRight } from "lucide-react";
 import { TeamWorkDashboard, UrgentWork } from "@/components/workspace/team-operations-dashboard";
 import { moduleMeta } from "@/components/workspace/module-meta";
+import { SalesActivityTracker } from "@/components/workspace/sales-activity-tracker";
 import { useWorkspaceRole } from "@/components/workspace/workspace-role";
 import { isShared, modules } from "@/lib/workspace-mvp";
 
@@ -58,6 +59,7 @@ function Index() {
             );
           })}
       </section>
+      {role !== null && <SalesActivityTracker founder={founder} />}
       {founder && <TeamWorkDashboard />}
     </div>
   );

@@ -26,6 +26,8 @@ import {
   type TeamWork,
   type UrgentNotice,
   type WorkspaceView,
+  type SalesActivityInput,
+  type SalesActivityRecord,
 } from "./workspace-mvp";
 
 import {
@@ -120,6 +122,18 @@ async function assignedClients(id: string): Promise<Choice[]> {
     .neq("status", "archived").order("business_name");
   if (error) failed("load assigned clients");
   return data.map((row) => ({ id: row.id, name: row.business_name }));
+}
+
+async function activeClients(): Promise<Choice[]> {
+  const {data,error} = await db().from("clients").select("id,business_name").eq("status","active").order("business_name");
+  if (error) failed("load active clients");
+  return data.map((row) => ({id:row.id,name:row.business_name}));
+}
+
+async function validateActiveClient(clientId: string) {
+  const {data,error} = await db().from("clients").select("id").eq("id",clientId).eq("status","active").maybeSingle();
+  if (error) failed("verify active client");
+  if (!data) throw new Error("Select an active client.");
 }
 
 async function validateAssignedClient(userId: string, clientId: string) {
@@ -282,7 +296,7 @@ export async function listItems(
   const isTask = module === "tasks";
   const columns = isTask
     ? "id,title,client_id,assignee_id,due_on,status"
-    : "id,title,client_id,assignee_id,scheduled_on,channel,status,is_graphic";
+    : "id,title,client_id,assignee_id,scheduled_on,channel,channels,content_kind,status,is_graphic";
   let query = db().from(tables[module]).select(columns);
   if (role === "member") {
     if (isTask) {
@@ -309,6 +323,8 @@ export async function listItems(
     due_on?: string | null;
     scheduled_on?: string;
     channel?: string;
+    channels?: string[];
+    content_kind?: string;
     is_graphic?: boolean;
   }>;
   const taskAssignments = isTask ? await assignmentMap("workspace_task_assignees", "task_id", assigned.map((row) => row.id)) : new Map<string, string[]>();
@@ -316,15 +332,19 @@ export async function listItems(
     assignee_ids: isTask ? taskAssignments.get(row.id) ?? [] : undefined,
     id: row.id,
     title: row.title,
-    detail: row.channel ?? null,
+    detail: !isTask ? `${row.content_kind ?? "graphic"} · ${(row.channels ?? (row.channel ? [row.channel] : [])).join(", ")}` : null,
+    channels: row.channels ?? (row.channel ? [row.channel] : []),
+    content_kind: row.content_kind ?? "graphic",
     is_graphic: row.is_graphic ?? false,
     status: row.status,
     date: (isTask ? row.due_on : row.scheduled_on) ?? null,
     client_id: row.client_id,
     assignee_id: row.assignee_id,
   }));
-  if (role === "founder") Object.assign(view, await options());
-  else {
+  if (role === "founder") {
+    Object.assign(view, await options());
+    if (!isTask) view.clients = await activeClients();
+  } else {
     if (isTask) view.people = (await options(true)).people;
     const ids = [
       ...new Set(
@@ -339,7 +359,7 @@ export async function listItems(
       if (clientError) failed("load assigned client names");
       view.clients = clients.map((row): Choice => ({ id: row.id, name: row.business_name }));
     }
-    const owned = await assignedClients(ctx.userId);
+    const owned = module === "calendar" ? await activeClients() : await assignedClients(ctx.userId);
     view.clients = [
       ...new Map([...view.clients, ...owned].map((entry) => [entry.id, entry])).values(),
     ];
@@ -402,8 +422,9 @@ export async function createItem(ctx: PinContext, input: CreateItem) {
   }
   const assignee_id = role === "member" ? ctx.userId : (input.assignee_id ?? null);
   if (role === "founder" && assignee_id) await validateWorkspaceUser(assignee_id);
-  if (role === "member" && "client_id" in input && input.client_id) {
-    await validateAssignedClient(ctx.userId, input.client_id);
+  if ("client_id" in input && input.client_id) {
+    if (input.module === "calendar") await validateActiveClient(input.client_id);
+    else if (role === "member") await validateAssignedClient(ctx.userId, input.client_id);
   }
   if (input.module === "clients") {
     const people = role === "member" ? [ctx.userId] : [...new Set(input.assignee_ids ?? (assignee_id ? [assignee_id] : []))];
@@ -422,10 +443,33 @@ export async function createItem(ctx: PinContext, input: CreateItem) {
     }
     return;
   }
+  if (input.module === "pipeline" && input.titles?.length) {
+    const assignee = role === "member" ? ctx.userId : (input.assignee_id ?? null);
+    if (assignee) await validateWorkspaceUser(assignee);
+    for (const itemTitle of input.titles) {
+      const {error} = await db().from("workspace_leads").insert({title:itemTitle,contact:input.contact ?? null,follow_up:input.follow_up ?? null,assignee_id:assignee});
+      if (error) failed("create priority clients");
+    }
+    return;
+  }
+  if (input.module === "calendar") {
+    for (const rawTitle of input.titles?.length ? input.titles : [input.title]) {
+      const match = /^(graphic|reel|story)\s*[:|]\s*(.+)$/i.exec(rawTitle);
+      const itemKind = (match?.[1]?.toLowerCase() ?? input.content_kind) as "graphic" | "reel" | "story";
+      const itemTitle = match?.[2]?.trim() || rawTitle;
+      const {error} = await db().from("workspace_content").insert({
+        title:itemTitle,client_id:input.client_id,assignee_id,scheduled_on:input.scheduled_on,
+        channel:input.channels[0],channels:[...new Set(input.channels)],content_kind:itemKind,
+        is_graphic:itemKind === "graphic",
+      });
+      if (error) failed("create content");
+    }
+    return;
+  }
   const fields = Object.fromEntries(
     Object.entries(input).filter(
       ([key, value]) =>
-        key !== "module" && key !== "assignee_id" && key !== "client_information" && value !== undefined,
+        key !== "module" && key !== "assignee_id" && key !== "client_information" && key !== "titles" && value !== undefined,
     ),
   );
   const { error } = await db()
@@ -828,4 +872,32 @@ export async function deleteWorkspaceRecord(ctx: PinContext, input: DeleteWorksp
     throw new Error("This record is linked to other data. Remove linked records first, or archive it instead.");
   if (error) failed("delete workspace record");
   if (!data) throw new Error("This record was not found. Refresh the page and try again.");
+}
+
+export async function listSalesActivity(ctx: PinContext, month: string): Promise<SalesActivityRecord[]> {
+  const role = await roleFor(ctx, "pipeline");
+  const [start,end] = monthBounds(month);
+  let query = db().from("workspace_sales_activity")
+    .select("id,member_id,customer_name,contact,activity_date,activity,remarks,next_follow_up,created_at")
+    .gte("activity_date",start).lt("activity_date",end);
+  if (role === "member") query = query.eq("member_id",ctx.userId);
+  const {data,error} = await query.order("activity_date",{ascending:false}).order("created_at",{ascending:false});
+  if (error) failed("list sales activity");
+  const members = [...new Set(data.map((row) => row.member_id))];
+  let names = new Map<string,string>();
+  if (members.length) {
+    const {data:people,error:peopleError} = await db().from("profiles").select("id,full_name,email").in("id",members);
+    if (peopleError) failed("load sales authors");
+    names = new Map(people.map((person) => [person.id,person.full_name?.trim() || person.email || "Team member"]));
+  }
+  return data.map((row) => ({...row,contact:row.contact ?? undefined,remarks:row.remarks ?? undefined,next_follow_up:row.next_follow_up ?? undefined,posted_by:names.get(row.member_id) ?? "Team member"}));
+}
+
+export async function addSalesActivity(ctx: PinContext, input: SalesActivityInput) {
+  await roleFor(ctx,"pipeline");
+  const {error} = await db().from("workspace_sales_activity").insert({
+    ...input,member_id:ctx.userId,contact:input.contact ?? null,
+    remarks:input.remarks ?? null,next_follow_up:input.next_follow_up ?? null,
+  });
+  if (error) failed("save sales activity");
 }

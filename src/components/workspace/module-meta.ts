@@ -18,7 +18,7 @@ export const moduleMeta = {
   },
   pipeline: {
     label: "Sales",
-    description: "Track leads, proposals and your next follow-up.",
+    description: "Daily call register, team follow-ups and priority clients.",
     icon: KanbanSquare,
   },
   team: {
