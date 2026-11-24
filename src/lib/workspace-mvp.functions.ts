@@ -4,6 +4,7 @@ import {
   assignmentSchema,
   salesActivitySchema,
   salesActivityListSchema,
+  dailySalesReportSchema,
   bulkClientAssignmentSchema,
   attendanceTimeEditSchema,
   createSchema,
@@ -195,4 +196,20 @@ export const createWorkspaceSalesActivity = createServerFn({method:"POST"})
   .handler(async ({context,data}) => {
     const {addSalesActivity} = await import("./workspace-mvp.server");
     await addSalesActivity(context,data);
+  });
+
+export const listWorkspaceDailySales = createServerFn({method:"POST"})
+  .middleware([requireSupabaseAuth])
+  .validator((value:unknown) => salesActivityListSchema.parse(value))
+  .handler(async ({context,data}) => {
+    const {listDailySalesReports} = await import("./workspace-mvp.server");
+    return listDailySalesReports(context,data.month);
+  });
+
+export const saveWorkspaceDailySales = createServerFn({method:"POST"})
+  .middleware([requireSupabaseAuth])
+  .validator((value:unknown) => dailySalesReportSchema.parse(value))
+  .handler(async ({context,data}) => {
+    const {saveDailySalesReport} = await import("./workspace-mvp.server");
+    await saveDailySalesReport(context,data);
   });

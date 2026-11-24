@@ -201,15 +201,13 @@ export function WorkspaceModule({ module }: { module: Module }) {
   function renderItem(item: Item) {
     if (!data) return null;
     const isFounder = data.role === "founder";
-    const options = choices[module].filter((status) => {
+    const options = (module === "pipeline" ? [] : choices[module]).filter((status) => {
       const parsed = updateSchema.safeParse({ module, id: item.id, status });
       return (
         parsed.success &&
         canUpdateStatus(data.role, parsed.data) &&
         !(
-          data.role === "member" &&
-          ((module === "calendar" && ["approved", "published"].includes(item.status ?? "")) ||
-            (isSchedule(module) && item.status === "cancelled"))
+          data.role === "member" && isSchedule(module) && item.status === "cancelled"
         )
       );
     });
@@ -231,7 +229,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
             .filter(Boolean)
             .join(" · ")}
         </p>
-        {item.status &&
+        {item.status && module !== "pipeline" &&
           (options.length ? (
             <select
               className={`${chooseClass} mt-3`}
@@ -497,20 +495,14 @@ export function WorkspaceModule({ module }: { module: Module }) {
       )}
       {data && module === "pipeline" && <SalesActivityTracker founder={data.role === "founder"} />}
       {data && module === "pipeline" && (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          {stages.map((stage) => {
-            const records = data.items.filter((item) => item.status === stage);
-            return (
-              <section key={stage} className="space-y-3 rounded-xl border bg-secondary/50 p-3">
-                <h2 className="text-sm font-semibold">
-                  {label(stage)} <span className="text-muted-foreground">· {records.length}</span>
-                </h2>
-                {records.map(renderItem)}
-                {!records.length && <p className="text-xs text-muted-foreground">No leads</p>}
-              </section>
-            );
-          })}
-        </div>
+        <section className="space-y-3 rounded-xl border bg-card p-4">
+          <h2 className="text-lg font-semibold">Priority Clients</h2>
+          <p className="text-sm text-muted-foreground">Your priority client list and previous entries. No pipeline stage columns.</p>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {data.items.map(renderItem)}
+            {!data.items.length && <p className="text-sm text-muted-foreground">No priority clients yet.</p>}
+          </div>
+        </section>
       )}
       {module === "calendar" && (
         <Month

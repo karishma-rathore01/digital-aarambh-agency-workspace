@@ -28,6 +28,8 @@ import {
   type WorkspaceView,
   type SalesActivityInput,
   type SalesActivityRecord,
+  type DailySalesReportInput,
+  type DailySalesReport,
 } from "./workspace-mvp";
 
 import {
@@ -829,7 +831,7 @@ export async function updateItem(ctx: PinContext, input: UpdateItem) {
       if (!ids.includes(input.id)) throw new Error("This task is not assigned to you.");
     } else query = query.eq("assignee_id", ctx.userId);
     if (isSchedule(input.module)) query = query.neq("status", "cancelled");
-    if (input.module === "calendar") query = query.in("status", ["planned", "in_review"]);
+
   }
   const { data, error } = await query.select("id").maybeSingle();
   if (error) failed("update item");
@@ -900,4 +902,36 @@ export async function addSalesActivity(ctx: PinContext, input: SalesActivityInpu
     remarks:input.remarks ?? null,next_follow_up:input.next_follow_up ?? null,
   });
   if (error) failed("save sales activity");
+}
+
+export async function listDailySalesReports(ctx: PinContext, month: string): Promise<DailySalesReport[]> {
+  const role = await roleFor(ctx, "pipeline");
+  const [start,end] = monthBounds(month);
+  let request = db().from("workspace_daily_sales_reports")
+    .select("id,member_id,report_date,new_calls,interested,not_interested,no_response,details_shared,follow_ups,updated_at")
+    .gte("report_date",start).lt("report_date",end);
+  if (role === "member") request = request.eq("member_id",ctx.userId);
+  const {data,error} = await request.order("report_date",{ascending:false});
+  if (error) failed("list daily sales reports");
+  const ids = [...new Set(data.map((row) => row.member_id))];
+  const names = new Map<string,string>();
+  if (ids.length) {
+    const {data:people,error:peopleError} = await db().from("profiles")
+      .select("id,full_name,email").in("id",ids);
+    if (peopleError) failed("load daily report authors");
+    for (const person of people) names.set(person.id,person.full_name?.trim() || person.email || "Team member");
+  }
+  return data.map((row) => ({...row,
+    follow_ups: Array.isArray(row.follow_ups) ? row.follow_ups : [],
+    posted_by:names.get(row.member_id) ?? "Team member",
+  })) as DailySalesReport[];
+}
+
+export async function saveDailySalesReport(ctx: PinContext, input: DailySalesReportInput) {
+  await roleFor(ctx,"pipeline");
+  // Always bind the owner to the authenticated user; do not accept member_id from clients.
+  const {error} = await db().from("workspace_daily_sales_reports").upsert({
+    ...input, member_id:ctx.userId,updated_at:new Date().toISOString(),
+  },{onConflict:"member_id,report_date"});
+  if (error) failed("save daily sales report");
 }

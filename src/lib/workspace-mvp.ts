@@ -194,7 +194,7 @@ export function canUpdateStatus(role: "founder" | "member", input: UpdateItem) {
     input.module === "tasks" ||
     input.module === "pipeline" ||
     (isSchedule(input.module) && input.status !== "cancelled") ||
-    (input.module === "calendar" && (input.status === "planned" || input.status === "in_review"))
+    input.module === "calendar"
   );
 }
 
@@ -280,3 +280,23 @@ export const salesActivityListSchema = z.object({
 });
 export type SalesActivityInput = z.infer<typeof salesActivitySchema>;
 export type SalesActivityRecord = SalesActivityInput & { id: string; member_id: string; posted_by: string; created_at: string };
+
+// One daily numeric report per member; follow-up details stay structured and date-specific.
+export const dailyFollowUpSchema = z.object({
+  customer_name: title,
+  next_follow_up: date,
+  remarks: z.string().trim().min(1).max(2000),
+});
+export const dailySalesReportSchema = z.object({
+  report_date: date,
+  new_calls: z.number().int().min(0).max(100000),
+  interested: z.number().int().min(0).max(100000),
+  not_interested: z.number().int().min(0).max(100000),
+  no_response: z.number().int().min(0).max(100000),
+  details_shared: z.number().int().min(0).max(100000),
+  follow_ups: z.array(dailyFollowUpSchema).max(100),
+});
+export type DailySalesReportInput = z.infer<typeof dailySalesReportSchema>;
+export type DailySalesReport = DailySalesReportInput & {
+  id: string; member_id: string; posted_by: string; updated_at: string;
+};

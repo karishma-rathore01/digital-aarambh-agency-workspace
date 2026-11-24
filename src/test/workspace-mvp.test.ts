@@ -4,6 +4,7 @@ import type { PinContext } from "@/lib/founder-pin.server";
 import {
   attendanceTimeEditSchema,
   salesActivitySchema,
+  dailySalesReportSchema,
   canUpdateStatus,
   createSchema,
   bulkClientAssignmentSchema,
@@ -118,10 +119,23 @@ describe("workspace input rules", () => {
     expect(monthBounds("2026-12")).toEqual(["2026-12-01", "2027-01-01"]);
   });
 
-  it("keeps approvals and publishing Founder-only", () => {
+  it("validates numeric daily reports and dated follow-up text", () => {
+    const sample = {
+      report_date:"2026-11-24",new_calls:12,interested:2,not_interested:1,
+      no_response:4,details_shared:3,
+      follow_ups:[{customer_name:"ABC Resort",next_follow_up:"2026-11-26",remarks:"Call back after proposal"}],
+    };
+    expect(dailySalesReportSchema.safeParse(sample).success).toBe(true);
+    expect(dailySalesReportSchema.safeParse({...sample,new_calls:-1}).success).toBe(false);
+    expect(dailySalesReportSchema.safeParse({...sample,new_calls:1.5}).success).toBe(false);
+    expect(dailySalesReportSchema.safeParse({...sample,follow_ups:[{...sample.follow_ups[0],remarks:""}]}).success).toBe(false);
+  });
+
+  it("allows assigned members to mark content as published", () => {
     const input = { module: "calendar", id: "item", status: "approved" } as const;
-    expect(canUpdateStatus("member", input)).toBe(false);
+    expect(canUpdateStatus("member", input)).toBe(true);
     expect(canUpdateStatus("founder", input)).toBe(true);
+    expect(canUpdateStatus("member", {...input,status:"published"})).toBe(true);
   });
 });
 
