@@ -467,20 +467,27 @@ export function WorkspaceModule({ module }: { module: Module }) {
         <section className="space-y-3 rounded-xl border bg-card p-4">
           <h2 className="text-lg font-semibold">Attendance calendar</h2>
           <div className="grid grid-cols-7 gap-1 text-center text-xs sm:gap-2">
+            {(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const).map((day) => (
+              <span key={day} className={`py-2 font-semibold ${day === "Sun" ? "text-destructive" : "text-muted-foreground"}`}>
+                {day}
+              </span>
+            ))}
             {Array.from({ length: (month.getDay() + 6) % 7 }, (_, i) => <span key={`blank-${i}`} />)}
             {Array.from({ length: endOfMonth(month).getDate() }, (_, i) => {
               const date = `${format(month, "yyyy-MM")}-${String(i + 1).padStart(2, "0")}`;
               const records = data.items.filter((item) => item.date === date);
               const present = records.filter((item) => ["present", "late", "half_day"].includes(item.status ?? "")).length;
+              const isSunday = new Date(month.getFullYear(), month.getMonth(), i + 1).getDay() === 0;
               return <button key={date} type="button" onClick={() => setAttendanceDate(date)}
-                className={`min-h-14 rounded-md border px-1 py-2 hover:bg-secondary/50 ${attendanceDate === date ? "border-primary bg-primary/10" : ""}`}>
-                <span className="block font-semibold">{i + 1}</span>
+                aria-label={`${format(new Date(month.getFullYear(), month.getMonth(), i + 1), "EEEE, d MMMM yyyy")}, ${present} present`}
+                className={`min-h-14 rounded-md border px-1 py-2 hover:bg-secondary/50 ${attendanceDate === date ? "border-primary bg-primary/10" : ""} ${isSunday ? "bg-destructive/5" : ""}`}>
+                <span className={`block font-semibold ${isSunday ? "text-destructive" : ""}`}>{i + 1}</span>
                 <span className="block text-[10px] text-muted-foreground">{present} present</span>
               </button>;
             })}
           </div>
           <div className="rounded-lg bg-secondary/25 p-3">
-            <h3 className="font-semibold">{attendanceDate}</h3>
+            <h3 className="font-semibold">{format(new Date(`${attendanceDate}T12:00:00`), "EEEE, d MMMM yyyy")}</h3>
             {data.items.filter((item) => item.date === attendanceDate).length ?
               <div className="mt-2 space-y-2">
                 {data.items.filter((item) => item.date === attendanceDate).map((item) => (
