@@ -486,7 +486,11 @@ export function WorkspaceModule({ module }: { module: Module }) {
                 {data.items.filter((item) => item.date === attendanceDate).map((item) => (
                   <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-2 text-sm last:border-0">
                     <span>{data.people.find((person) => person.id === item.assignee_id)?.name ?? (role === "member" ? "My attendance" : "Team member")}</span>
-                    <span>{label(item.status ?? "unknown")}{item.clock_in_at ? ` · ${attendanceTime(item.clock_in_at)}` : ""}</span>
+                    <span className="text-muted-foreground">
+                      {label(item.status ?? "unknown")}
+                      {` · In: ${item.clock_in_at ? attendanceTime(item.clock_in_at) : "Not recorded"}`}
+                      {` · Out: ${item.clock_out_at ? attendanceTime(item.clock_out_at) : "Not recorded"}`}
+                    </span>
                   </div>
                 ))}
               </div> : <p className="mt-2 text-sm text-muted-foreground">No attendance records for this date.</p>}
