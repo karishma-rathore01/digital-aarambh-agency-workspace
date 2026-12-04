@@ -499,7 +499,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
                         {` · In: ${item.clock_in_at ? attendanceTime(item.clock_in_at) : "Not recorded"}`}
                         {` · Out: ${item.clock_out_at ? attendanceTime(item.clock_out_at) : "Not recorded"}`}
                       </span>
-                      {isFounder && (
+                      {role === "founder" && (
                         <AttendanceTimeEditor
                           item={item}
                           name={data.people.find((person) => person.id === item.assignee_id)?.name ?? "Team member"}
