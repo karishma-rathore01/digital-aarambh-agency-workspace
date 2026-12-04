@@ -178,7 +178,7 @@ async function assignmentMap(
   if (error) failed("load record assignments");
   for (const row of data as unknown as Record<string, unknown>[]) {
     const id = String(row[column]);
-    map.set(id, [...(map.get(id) ?? []), String(row.member_id)]);
+    map.set(id, [...(map.get(id) ?? []), String(row["member_id"])]);
   }
   return map;
 }
