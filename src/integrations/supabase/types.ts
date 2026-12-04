@@ -16,6 +16,7 @@ export type Database = {
     Tables: {
       clients: {
         Row: {
+          assignee_id: string | null
           business_name: string
           category: string
           contact_name: string | null
@@ -29,7 +30,9 @@ export type Database = {
           status: string
           website_url: string | null
         }
+        ComputedFields: never
         Insert: {
+          assignee_id?: string | null
           business_name: string
           category?: string
           contact_name?: string | null
@@ -44,6 +47,7 @@ export type Database = {
           website_url?: string | null
         }
         Update: {
+          assignee_id?: string | null
           business_name?: string
           category?: string
           contact_name?: string | null
@@ -67,6 +71,7 @@ export type Database = {
           id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email?: string | null
@@ -90,6 +95,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -101,6 +107,461 @@ export type Database = {
           role?: Database["public"]["Enums"]["app_role"]
           updated_at?: string
           user_id?: string
+        }
+        Relationships: []
+      }
+      workspace_attendance: {
+        Row: {
+          clock_in_at: string | null
+          clock_out_at: string | null
+          id: string
+          member_id: string
+          notes: string | null
+          recorded_at: string
+          recorded_by: string | null
+          status: string
+          work_date: string
+        }
+        ComputedFields: never
+        Insert: {
+          clock_in_at?: string | null
+          clock_out_at?: string | null
+          id?: string
+          member_id: string
+          notes?: string | null
+          recorded_at?: string
+          recorded_by?: string | null
+          status: string
+          work_date: string
+        }
+        Update: {
+          clock_in_at?: string | null
+          clock_out_at?: string | null
+          id?: string
+          member_id?: string
+          notes?: string | null
+          recorded_at?: string
+          recorded_by?: string | null
+          status?: string
+          work_date?: string
+        }
+        Relationships: []
+      }
+      workspace_client_assignees: {
+        Row: {
+          client_id: string
+          member_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          member_id: string
+        }
+        Update: {
+          client_id?: string
+          member_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_client_assignees_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      workspace_client_notes: {
+        Row: {
+          client_id: string
+          info: string
+          notes: string
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          info?: string
+          notes?: string
+        }
+        Update: {
+          client_id?: string
+          info?: string
+          notes?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_client_notes_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: true
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      workspace_content: {
+        Row: {
+          assignee_id: string | null
+          channel: string
+          channels: string[]
+          client_id: string
+          content_kind: string
+          created_at: string
+          id: string
+          is_graphic: boolean
+          scheduled_on: string
+          status: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          assignee_id?: string | null
+          channel: string
+          channels?: string[]
+          client_id: string
+          content_kind?: string
+          created_at?: string
+          id?: string
+          is_graphic?: boolean
+          scheduled_on: string
+          status?: string
+          title: string
+        }
+        Update: {
+          assignee_id?: string | null
+          channel?: string
+          channels?: string[]
+          client_id?: string
+          content_kind?: string
+          created_at?: string
+          id?: string
+          is_graphic?: boolean
+          scheduled_on?: string
+          status?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_content_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      workspace_daily_sales_reports: {
+        Row: {
+          details_shared: number
+          follow_ups: NonNullable<Json>
+          id: string
+          interested: number
+          member_id: string
+          new_calls: number
+          no_response: number
+          not_interested: number
+          report_date: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          details_shared?: number
+          follow_ups?: NonNullable<Json>
+          id?: string
+          interested?: number
+          member_id: string
+          new_calls?: number
+          no_response?: number
+          not_interested?: number
+          report_date: string
+          updated_at?: string
+        }
+        Update: {
+          details_shared?: number
+          follow_ups?: NonNullable<Json>
+          id?: string
+          interested?: number
+          member_id?: string
+          new_calls?: number
+          no_response?: number
+          not_interested?: number
+          report_date?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      workspace_founder_submissions: {
+        Row: {
+          category: string
+          created_at: string
+          details: string
+          id: string
+          member_id: string | null
+          reviewed_at: string | null
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          category: string
+          created_at?: string
+          details: string
+          id?: string
+          member_id?: string | null
+          reviewed_at?: string | null
+          title: string
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          details?: string
+          id?: string
+          member_id?: string | null
+          reviewed_at?: string | null
+          title?: string
+        }
+        Relationships: []
+      }
+      workspace_leads: {
+        Row: {
+          assignee_id: string | null
+          contact: string | null
+          created_at: string
+          follow_up: string | null
+          id: string
+          stage: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          assignee_id?: string | null
+          contact?: string | null
+          created_at?: string
+          follow_up?: string | null
+          id?: string
+          stage?: string
+          title: string
+        }
+        Update: {
+          assignee_id?: string | null
+          contact?: string | null
+          created_at?: string
+          follow_up?: string | null
+          id?: string
+          stage?: string
+          title?: string
+        }
+        Relationships: []
+      }
+      workspace_office_network: {
+        Row: {
+          public_ip: unknown
+          singleton: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          public_ip: unknown
+          singleton?: boolean
+        }
+        Update: {
+          public_ip?: unknown
+          singleton?: boolean
+        }
+        Relationships: []
+      }
+      workspace_office_proof_uses: {
+        Row: {
+          created_at: string
+          nonce: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          nonce: string
+        }
+        Update: {
+          created_at?: string
+          nonce?: string
+        }
+        Relationships: []
+      }
+      workspace_sales_activity: {
+        Row: {
+          activity: string
+          activity_date: string
+          contact: string | null
+          created_at: string
+          customer_name: string
+          id: string
+          member_id: string
+          next_follow_up: string | null
+          remarks: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          activity: string
+          activity_date: string
+          contact?: string | null
+          created_at?: string
+          customer_name: string
+          id?: string
+          member_id: string
+          next_follow_up?: string | null
+          remarks?: string | null
+        }
+        Update: {
+          activity?: string
+          activity_date?: string
+          contact?: string | null
+          created_at?: string
+          customer_name?: string
+          id?: string
+          member_id?: string
+          next_follow_up?: string | null
+          remarks?: string | null
+        }
+        Relationships: []
+      }
+      workspace_schedule: {
+        Row: {
+          assignee_id: string | null
+          client_id: string | null
+          created_at: string
+          id: string
+          kind: string
+          location: string | null
+          notes: string | null
+          scheduled_on: string
+          starts_at: string | null
+          status: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          assignee_id?: string | null
+          client_id?: string | null
+          created_at?: string
+          id?: string
+          kind: string
+          location?: string | null
+          notes?: string | null
+          scheduled_on: string
+          starts_at?: string | null
+          status?: string
+          title: string
+        }
+        Update: {
+          assignee_id?: string | null
+          client_id?: string | null
+          created_at?: string
+          id?: string
+          kind?: string
+          location?: string | null
+          notes?: string | null
+          scheduled_on?: string
+          starts_at?: string | null
+          status?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_schedule_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      workspace_task_assignees: {
+        Row: {
+          member_id: string
+          task_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          member_id: string
+          task_id: string
+        }
+        Update: {
+          member_id?: string
+          task_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_task_assignees_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "workspace_tasks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      workspace_tasks: {
+        Row: {
+          assignee_id: string | null
+          client_id: string | null
+          completed_at: string | null
+          created_at: string
+          due_on: string | null
+          id: string
+          status: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          assignee_id?: string | null
+          client_id?: string | null
+          completed_at?: string | null
+          created_at?: string
+          due_on?: string | null
+          id?: string
+          status?: string
+          title: string
+        }
+        Update: {
+          assignee_id?: string | null
+          client_id?: string | null
+          completed_at?: string | null
+          created_at?: string
+          due_on?: string | null
+          id?: string
+          status?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_tasks_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      workspace_urgent: {
+        Row: {
+          created_at: string
+          due_on: string | null
+          id: string
+          is_pinned: boolean
+          status: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          due_on?: string | null
+          id?: string
+          is_pinned?: boolean
+          status?: string
+          title: string
+        }
+        Update: {
+          created_at?: string
+          due_on?: string | null
+          id?: string
+          is_pinned?: boolean
+          status?: string
+          title?: string
         }
         Relationships: []
       }
@@ -143,7 +604,58 @@ export type Database = {
         Args: { _session_id: string; _user_id: string }
         Returns: boolean
       }
-      is_founder: { Args: never; Returns: boolean }
+      is_founder: { Args: Record<PropertyKey, never>; Returns: boolean }
+      workspace_office_clock: {
+        Args: { p_action: string; p_member: string }
+        Returns: {
+          clock_in_at: string | null
+          clock_out_at: string | null
+          id: string
+          member_id: string
+          notes: string | null
+          recorded_at: string
+          recorded_by: string | null
+          status: string
+          work_date: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "workspace_attendance"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      workspace_submission_counts: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          member_id: string
+          pending: number
+          reviewed: number
+        }[]
+      }
+      workspace_team_work: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          done_tasks: number
+          member_id: string
+          member_name: string
+          open_tasks: number
+          overdue_tasks: number
+          planned_content: number
+          recent_work: Json
+          upcoming_meetings: number
+          upcoming_shoots: number
+        }[]
+      }
+      workspace_weekly_team_work: {
+        Args: { p_weeks_ago: number }
+        Returns: {
+          completed_by_day: Json
+          member_id: string
+          member_name: string
+          pending_work: Json
+        }[]
+      }
     }
     Enums: {
       app_role: "founder" | "member"
