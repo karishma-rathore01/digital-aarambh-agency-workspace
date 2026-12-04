@@ -113,7 +113,7 @@ async function memberAssignments(table: "workspace_client_assignees" | "workspac
   const column = table === "workspace_client_assignees" ? "client_id" : "task_id";
   const { data, error } = await db().from(table).select(column).eq("member_id", userId);
   if (error) failed("read assigned records");
-  return data.map((row) => String(row[column]));
+  return (data as unknown as Record<string, unknown>[]).map((row) => String(row[column]));
 }
 
 async function assignedClients(id: string): Promise<Choice[]> {
@@ -176,7 +176,7 @@ async function assignmentMap(
   if (!ids.length) return map;
   const { data, error } = await db().from(table).select(`${column},member_id`).in(column, ids);
   if (error) failed("load record assignments");
-  for (const row of data) {
+  for (const row of data as unknown as Record<string, unknown>[]) {
     const id = String(row[column]);
     map.set(id, [...(map.get(id) ?? []), String(row.member_id)]);
   }
@@ -331,7 +331,7 @@ export async function listItems(
   }>;
   const taskAssignments = isTask ? await assignmentMap("workspace_task_assignees", "task_id", assigned.map((row) => row.id)) : new Map<string, string[]>();
   view.items = assigned.map((row) => ({
-    assignee_ids: isTask ? taskAssignments.get(row.id) ?? [] : undefined,
+    ...(isTask ? { assignee_ids: taskAssignments.get(row.id) ?? [] } : {}),
     id: row.id,
     title: row.title,
     detail: !isTask ? `${row.content_kind ?? "graphic"} · ${(row.channels ?? (row.channel ? [row.channel] : [])).join(", ")}` : null,

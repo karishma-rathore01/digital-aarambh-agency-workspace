@@ -216,8 +216,8 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
             {network.data && "edgeMetadata" in network.data.diagnostic && (
               <p className="text-xs text-muted-foreground">
                 Edge metadata: {network.data.diagnostic.edgeMetadata ? "present" : "missing"}
-                {" · "}Worker forwarding: {network.data.diagnostic.forwardedByWorker ? "yes" : "no"}
-                {" · "}Visitor IP header: {network.data.diagnostic.visitorHeader}
+                {" · "}Worker forwarding: {(network.data.diagnostic as { forwardedByWorker?: unknown }).forwardedByWorker ? "yes" : "no"}
+                {" · "}Visitor IP header: {String((network.data.diagnostic as { visitorHeader?: unknown }).visitorHeader ?? "none")}
               </p>
             )}
           </div>
