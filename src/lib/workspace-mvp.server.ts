@@ -1023,6 +1023,8 @@ export async function myDailyWork(ctx: PinContext) {
   };
 }
 
+// Only the signed-in member can submit their plan. The linked task records keep
+// their own completion states and stay in the Tasks module for historical review.
 export async function saveDailyPlan(ctx: PinContext, input: DailyPlanInput) {
   const role = await roleFor(ctx,"overview");
   if (role !== "member") throw new Error("Only team members can submit a daily plan.");
@@ -1031,10 +1033,47 @@ export async function saveDailyPlan(ctx: PinContext, input: DailyPlanInput) {
     .select("clock_in_at").eq("member_id",ctx.userId).eq("work_date",date).maybeSingle();
   if (attendanceError) failed("verify daily clock-in");
   if (!attendance?.clock_in_at) throw new Error("Clock in before submitting today's work plan.");
-  const {error} = await db().from("workspace_daily_plans").upsert({
+
+  // A stable member/date/position key prevents duplicate Tasks after retries or edits.
+  // Editing a line changes its title but never resets completed/in-progress status.
+  for (const [position, title] of input.tasks.entries()) {
+    const {data:existing,error:lookupError}=await db().from("workspace_tasks")
+      .select("id,title").eq("daily_plan_member_id",ctx.userId)
+      .eq("daily_plan_date",date).eq("daily_plan_position",position).maybeSingle();
+    if (lookupError) failed("find daily task");
+    if (existing) {
+      if (existing.title !== title) {
+        const {error:updateError}=await db().from("workspace_tasks")
+          .update({title}).eq("id",existing.id);
+        if (updateError) failed("update daily task");
+      }
+    } else {
+      const {data:task,error:createError}=await db().from("workspace_tasks")
+        .insert({title,assignee_id:ctx.userId,due_on:date,
+          daily_plan_member_id:ctx.userId,daily_plan_date:date,daily_plan_position:position})
+        .select("id").single();
+      if (createError || !task) failed("create daily task");
+      await writeAssignees("workspace_task_assignees","task_id",task.id,[ctx.userId]);
+    }
+  }
+  // If the revised plan has fewer lines, retain old Tasks as history; do not
+  // silently delete an already completed task or its audit trail.
+  const {error}=await db().from("workspace_daily_plans").upsert({
     member_id:ctx.userId,work_date:date,tasks:input.tasks,submitted_at:new Date().toISOString(),
   },{onConflict:"member_id,work_date"});
   if (error) failed("save daily plan");
+}
+
+export async function myDailyPlanHistory(ctx: PinContext, month: string) {
+  const role = await roleFor(ctx,"tasks",true);
+  if (role !== "member") throw new Error("Only members can view their own work-plan history.");
+  const [start,end]=monthBounds(month);
+  const {data,error}=await db().from("workspace_daily_plans")
+    .select("work_date,tasks,submitted_at")
+    .eq("member_id",ctx.userId).gte("work_date",start).lt("work_date",end)
+    .order("work_date",{ascending:false});
+  if(error) failed("load daily plan history");
+  return (data??[]).map(row=>({date:row.work_date as string,tasks:row.tasks as string[]}));
 }
 
 export async function listClassifications(ctx: PinContext) {

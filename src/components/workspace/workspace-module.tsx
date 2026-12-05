@@ -47,7 +47,7 @@ import { ClientDetails } from "./client-details";
 import { OfficeAttendance } from "./office-attendance";
 import { AttendanceTimeEditor } from "./attendance-time-editor";
 import { DeleteRecordButton } from "./delete-record-button";
-import { DepartmentSalesReport } from "./daily-work-and-leave";
+import { DepartmentSalesReport, MyDailyPlanHistory } from "./daily-work-and-leave";
 import { getRouteApi } from "@tanstack/react-router";
 
 const accountRoute = getRouteApi("/_authenticated");
@@ -380,6 +380,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
           {message(assignment.error)}
         </p>
       )}
+      {module === "tasks" && role === "member" && <MyDailyPlanHistory />}
       {module === "attendance" && role === "member" && <OfficeAttendance memberId={user.id} />}
       {change.isError && (
         <p role="alert" className="text-sm text-destructive">

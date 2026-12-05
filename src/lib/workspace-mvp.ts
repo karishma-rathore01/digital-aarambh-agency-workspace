@@ -327,6 +327,9 @@ export type DailySalesReport = DailySalesReportInput & {
 };
 
 // Daily attendance-led planning, role classification and leave approval.
+export const dailyPlanHistorySchema = z.object({
+  month: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/),
+});
 export const dailyPlanSchema = z.object({
   tasks: z.array(z.string().trim().min(1).max(160)).min(1).max(20),
 });
