@@ -15,6 +15,10 @@ import {
   moduleSchema,
   updateSchema,
   resolveAttendanceTimes,
+  indiaAttendanceDate,
+  missingAttendanceClockOut,
+  effectiveAttendanceStatus,
+  attendanceSummaryDateSchema,
 } from "@/lib/workspace-mvp";
 
 const api = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), pin: vi.fn(), pinStatus: vi.fn() }));
@@ -56,6 +60,23 @@ const ctx = (role?: string) =>
       }),
     },
   }) as unknown as PinContext;
+
+describe("attendance display status", () => {
+  const today = "2026-12-05";
+  it("flags missing clock-out only after the date has ended", () => {
+    const row = { date: "2026-12-04", status: "present", clock_in_at: "2026-12-04T04:30:00Z", clock_out_at: null };
+    expect(missingAttendanceClockOut(row, today)).toBe(true);
+    expect(effectiveAttendanceStatus(row, today)).toBe("leave");
+    expect(effectiveAttendanceStatus({ ...row, date: today }, today)).toBe("present");
+  });
+  it("restores present when clock out is entered, and preserves approved leave", () => {
+    const row = { date: "2026-12-04", status: "present", clock_in_at: "2026-12-04T04:30:00Z", clock_out_at: "2026-12-04T12:30:00Z" };
+    expect(effectiveAttendanceStatus(row, today)).toBe("present");
+    expect(effectiveAttendanceStatus({ ...row, status: "leave", clock_out_at: null }, today)).toBe("leave");
+    expect(attendanceSummaryDateSchema.safeParse({ date: "bad" }).success).toBe(false);
+    expect(indiaAttendanceDate(new Date("2026-12-04T20:00:00Z"))).toBe("2026-12-05");
+  });
+});
 
 describe("workspace input rules", () => {
   it("requires a business name and rejects a script URL and invalid email", () => {

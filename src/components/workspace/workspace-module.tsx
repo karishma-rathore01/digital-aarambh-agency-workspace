@@ -17,6 +17,9 @@ import {
   assignmentSchema,
   attendanceStatuses,
   attendanceTime,
+  effectiveAttendanceStatus,
+  indiaAttendanceDate,
+  missingAttendanceClockOut,
   canUpdateStatus,
   categories,
   clientInformationLimit,
@@ -395,12 +398,12 @@ export function WorkspaceModule({ module }: { module: Module }) {
         </section>
       )}
       {module === "attendance" && data && (() => {
-        const today = format(attendanceNow ?? new Date(), "yyyy-MM-dd");
+        const today = indiaAttendanceDate(attendanceNow ?? new Date());
         const records = ((monthKey === currentAttendanceMonth ? query.data : todayAttendance.data)?.items ?? []).filter((item) => item.date === today);
         const groups = [
-          { key: "present", title: "Present", items: records.filter((item) => ["present", "late", "half_day"].includes(item.status ?? "")) },
-          { key: "absent", title: "Absent", items: records.filter((item) => item.status === "absent") },
-          { key: "leave", title: "On Leave", items: records.filter((item) => item.status === "leave") },
+          { key: "present", title: "Present", items: records.filter((item) => ["present", "late", "half_day"].includes(effectiveAttendanceStatus(item, today))) },
+          { key: "absent", title: "Absent", items: records.filter((item) => effectiveAttendanceStatus(item, today) === "absent") },
+          { key: "leave", title: "On Leave", items: records.filter((item) => effectiveAttendanceStatus(item, today) === "leave") },
         ];
         return (
           <section className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
@@ -420,7 +423,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
                       <div key={item.id} className="min-w-0 rounded-md bg-card p-2">
                         <p className="break-words font-medium">{data.people.find((person) => person.id === item.assignee_id)?.name ?? (role === "member" ? "My attendance" : "Team member")}</p>
                         <p className="break-words text-xs text-muted-foreground">
-                          {label(item.status ?? group.key)}
+                          {label(effectiveAttendanceStatus(item, today))}{missingAttendanceClockOut(item, today) ? " · Missing Clock Out" : ""}
                           {item.clock_in_at ? ` · In ${attendanceTime(item.clock_in_at)}` : ""}
                           {item.clock_out_at ? ` · Out ${attendanceTime(item.clock_out_at)}` : ""}
                         </p>
@@ -514,7 +517,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
             {Array.from({ length: endOfMonth(month).getDate() }, (_, i) => {
               const date = `${format(month, "yyyy-MM")}-${String(i + 1).padStart(2, "0")}`;
               const records = data.items.filter((item) => item.date === date);
-              const present = records.filter((item) => ["present", "late", "half_day"].includes(item.status ?? "")).length;
+              const present = records.filter((item) => ["present", "late", "half_day"].includes(effectiveAttendanceStatus(item, indiaAttendanceDate()))).length;
               const isSunday = new Date(month.getFullYear(), month.getMonth(), i + 1).getDay() === 0;
               return <button key={date} type="button" onClick={() => setAttendanceDate(date)}
                 aria-label={`${format(new Date(month.getFullYear(), month.getMonth(), i + 1), "EEEE, d MMMM yyyy")}, ${present} present`}
@@ -533,7 +536,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
                     <span>{data.people.find((person) => person.id === item.assignee_id)?.name ?? (role === "member" ? "My attendance" : "Team member")}</span>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-muted-foreground">
-                        {label(item.status ?? "unknown")}
+                        {label(effectiveAttendanceStatus(item, indiaAttendanceDate()))}{missingAttendanceClockOut(item, indiaAttendanceDate()) ? " · Missing Clock Out" : ""}
                         {` · In: ${item.clock_in_at ? attendanceTime(item.clock_in_at) : "Not recorded"}`}
                         {` · Out: ${item.clock_out_at ? attendanceTime(item.clock_out_at) : "Not recorded"}`}
                       </span>

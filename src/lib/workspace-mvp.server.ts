@@ -16,6 +16,8 @@ import {
   memberCanCreate,
   monthBounds,
   resolveAttendanceTimes,
+  effectiveAttendanceStatus,
+  indiaAttendanceDate,
   type AttendanceTimeEdit,
   type DeleteWorkspaceRecord,
   type Assignment,
@@ -624,6 +626,47 @@ export async function officeNetworkSetup(ctx: PinContext, enroll: boolean, proof
     canEnroll: valid,
     diagnostic: { code: valid ? "NET-OK" : proof ? "NET-PROOF-INVALID" : "NET-PROOF-REQUIRED" } as const,
   };
+}
+
+// One roster row per member, including people with no attendance record for the date.
+// Does not alter the saved record, so Founder corrections automatically restore Present.
+export async function founderAttendanceSummary(ctx: PinContext, date: string) {
+  await roleFor(ctx, "team", true);
+  const today = indiaAttendanceDate();
+  if (date > today) throw new Error("Select today or an earlier date.");
+  const [roles, attendance] = await Promise.all([
+    db().from("user_roles").select("user_id").eq("role", "member"),
+    db().from("workspace_attendance")
+      .select("id,member_id,work_date,status,clock_in_at,clock_out_at")
+      .eq("work_date", date),
+  ]);
+  if (roles.error || attendance.error) failed("load founder attendance summary");
+  const ids = roles.data.map((row) => row.user_id as string);
+  const profiles = ids.length ? await db().from("profiles")
+    .select("id,full_name,email").in("id", ids) : null;
+  if (profiles?.error) failed("load attendance member names");
+  const names = new Map((profiles?.data ?? []).map((profile) => [
+    profile.id, profile.full_name?.trim() || profile.email || "Team member",
+  ]));
+  const byMember = new Map(attendance.data.map((row) => [row.member_id, row]));
+  // Do not infer absence for future dates, ongoing days, or unrecorded Sundays.
+  const isSunday = new Date(`${date}T12:00:00+05:30`).getUTCDay() === 0;
+  return { date, items: ids.map((memberId) => {
+    const record = byMember.get(memberId);
+    const item = record && {
+      date: record.work_date, status: record.status,
+      clock_in_at: record.clock_in_at, clock_out_at: record.clock_out_at,
+    };
+    const status = item ? effectiveAttendanceStatus(item, today)
+      : date < today && !isSunday ? "absent" : "unmarked";
+    return {
+      member_id: memberId, name: names.get(memberId) ?? "Team member",
+      status,
+      reason: item && status === "leave" && record?.status !== "leave" ? "Missing Clock Out" : null,
+      clock_in_at: record?.clock_in_at ?? null,
+      clock_out_at: record?.clock_out_at ?? null,
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
 export async function officeClock(ctx: PinContext, action: "in" | "out", proof: string | null = null) {

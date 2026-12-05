@@ -7,6 +7,7 @@ import {
   dailySalesReportSchema,
   bulkClientAssignmentSchema,
   attendanceTimeEditSchema,
+  attendanceSummaryDateSchema,
   createSchema,
   deleteWorkspaceRecordSchema,
   listSchema,
@@ -141,6 +142,14 @@ export const updateWorkspaceGraphicTag = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { tagGraphic } = await import("./workspace-mvp.server");
     await tagGraphic(context, data.id, data.is_graphic);
+  });
+
+export const listFounderAttendanceSummary = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => attendanceSummaryDateSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { founderAttendanceSummary } = await import("./workspace-mvp.server");
+    return founderAttendanceSummary(context, data.date);
   });
 
 export const listFounderAttendanceToday = createServerFn({ method: "POST" })

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -6,11 +6,11 @@ import { Wifi } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   configureOfficeNetwork,
-  listFounderAttendanceToday,
+  listFounderAttendanceSummary,
   syncOfficeClock,
   createOfficeChallenge,
 } from "@/lib/workspace-mvp.functions";
-import { attendanceTime } from "@/lib/workspace-mvp";
+import { attendanceTime, indiaAttendanceDate } from "@/lib/workspace-mvp";
 
 const WORKER_URL = "https://aarambh-office-verifier.digitialaarambh.workers.dev/proof";
 async function getOfficeProof(issue: (args: { data: { purpose: "status" | "enroll" | "in" | "out" } }) => Promise<string>,
@@ -29,8 +29,6 @@ async function getOfficeProof(issue: (args: { data: { purpose: "status" | "enrol
   } catch { return null; }
 }
 
-import { AttendanceTimeEditor } from "./attendance-time-editor";
-import { DeleteRecordButton } from "./delete-record-button";
 
 export function OfficeAttendance({ memberId }: { memberId: string }) {
   const client = useQueryClient();
@@ -127,7 +125,8 @@ const networkDiagnosticLabels = {
 } as const;
 
 export function FounderAttendance({ founderId }: { founderId: string }) {
-  const list = useServerFn(listFounderAttendanceToday);
+  const list = useServerFn(listFounderAttendanceSummary);
+  const [selectedDate, setSelectedDate] = useState(() => indiaAttendanceDate());
   const setup = useServerFn(configureOfficeNetwork);
   const challenge = useServerFn(createOfficeChallenge);
   const client = useQueryClient();
@@ -146,15 +145,15 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
     onSuccess: (data) => client.setQueryData(networkKey, data),
   });
   const query = useQuery({
-    queryKey: ["workspace-mvp", "founder", "attendance-today", founderId],
-    queryFn: () => list(),
+    queryKey: ["workspace-mvp", "founder", "attendance-summary", founderId, selectedDate],
+    queryFn: () => list({ data: { date: selectedDate } }),
     refetchInterval: 30_000,
     retry: false,
   });
   return (
     <section className="space-y-3 rounded-2xl border bg-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold">Team attendance today</h2>
+        <h2 className="text-xl font-semibold">Team attendance overview</h2>
         <Button asChild variant="outline" size="sm">
           <Link to="/ops/$module" params={{ module: "attendance" }}>
             Attendance history
@@ -238,46 +237,51 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
           Could not load attendance.
         </p>
       )}
-      {query.data?.items.length === 0 && (
-        <p className="text-sm text-muted-foreground">No attendance recorded today.</p>
-      )}
-      <ul className="divide-y">
-        {query.data?.items.map((item) => (
-          <li key={item.id} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2 text-sm">
-            <span className="font-medium">
-              {query.data?.people.find((person) => person.id === item.assignee_id)?.name ??
-                "Team member"}
-            </span>
-            <span className="capitalize text-muted-foreground">
-              {[
-                item.status?.replaceAll("_", " "),
-                item.clock_in_at && `In ${attendanceTime(item.clock_in_at)}`,
-                item.clock_out_at && `Out ${attendanceTime(item.clock_out_at)}`,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
-            <div className="flex flex-wrap gap-2">
-              <AttendanceTimeEditor
-                item={item}
-                name={
-                  query.data?.people.find((person) => person.id === item.assignee_id)?.name ??
-                  "Team member"
-                }
-              />
-              <DeleteRecordButton
-                module="attendance"
-                id={item.id}
-                name={
-                  query.data?.people.find((person) => person.id === item.assignee_id)?.name ??
-                  "Team member"
-                }
-                date={item.date}
-              />
-            </div>
-          </li>
-        ))}
-      </ul>
+      <div className="flex flex-wrap items-center gap-3">
+        <label htmlFor="overview-attendance-date" className="text-sm font-medium">Attendance date</label>
+        <input
+          id="overview-attendance-date" type="date" max={indiaAttendanceDate()}
+          value={selectedDate} onChange={(event) => setSelectedDate(event.target.value || indiaAttendanceDate())}
+          className="max-w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground"
+        />
+      </div>
+      {query.data && (() => {
+        const groups = [
+          { key: "present", title: "Present", rows: query.data.items.filter((item) => ["present", "late", "half_day"].includes(item.status)) },
+          { key: "absent", title: "Absent", rows: query.data.items.filter((item) => item.status === "absent") },
+          { key: "leave", title: "Leave", rows: query.data.items.filter((item) => item.status === "leave") },
+        ];
+        const unmarked = query.data.items.filter((item) => item.status === "unmarked").length;
+        return <>
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
+            {groups.map((group) => (
+              <details key={`${selectedDate}-${group.key}`} className="group min-w-0 overflow-hidden rounded-lg border bg-secondary/20">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-4 [&::-webkit-details-marker]:hidden">
+                  <span className="min-w-0"><span className="block text-xs text-muted-foreground">{group.title}</span>
+                    <span className="block text-2xl font-bold tabular-nums">{group.rows.length}</span></span>
+                  <span aria-hidden="true" className="shrink-0 text-muted-foreground group-open:rotate-180">⌄</span>
+                </summary>
+                <div className="max-h-64 space-y-2 overflow-y-auto border-t p-3">
+                  {group.rows.length ? group.rows.map((item) => (
+                    <div key={item.member_id} className="min-w-0 rounded-md bg-card p-2 text-sm">
+                      <p className="break-words font-medium">{item.name}</p>
+                      <p className="break-words text-xs text-muted-foreground">
+                        {item.reason ?? group.title}
+                        {item.clock_in_at ? ` · In ${attendanceTime(item.clock_in_at)}` : ""}
+                        {item.clock_out_at ? ` · Out ${attendanceTime(item.clock_out_at)}` : ""}
+                      </p>
+                    </div>
+                  )) : <p className="text-sm text-muted-foreground">No {group.title.toLowerCase()} members.</p>}
+                </div>
+              </details>
+            ))}
+          </div>
+          {unmarked > 0 && <p className="text-xs text-muted-foreground">
+            {unmarked} member(s) have no attendance recorded for this date; not counted as absent on ongoing days or Sundays.
+          </p>}
+          <p className="text-xs text-muted-foreground">For past dates, missing Clock Out appears under Leave (Missing Clock Out). This is a calculated classification; original time records are preserved. Founder can correct times in Attendance history.</p>
+        </>;
+      })()}
     </section>
   );
 }
