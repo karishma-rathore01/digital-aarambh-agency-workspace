@@ -1,5 +1,5 @@
 import { format } from "date-fns";
-import { CalendarDays, LogOut } from "lucide-react";
+import { CalendarDays, LogOut, Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,19 @@ export function AppHeader({ title }: { title?: string }) {
   // Rendered after hydration so server and browser time zones can't mismatch.
   const [today, setToday] = useState<string | null>(null);
   useEffect(() => setToday(format(new Date(), "EEEE, d MMMM yyyy")), []);
+  const [darkMode, setDarkMode] = useState(false);
+  useEffect(() => {
+    const stored = window.localStorage.getItem("aarambh-workspace-theme");
+    const dark = stored === "dark" || (stored !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.classList.toggle("dark", dark);
+    setDarkMode(dark);
+  }, []);
+  const toggleTheme = () => {
+    const next = !darkMode;
+    document.documentElement.classList.toggle("dark", next);
+    window.localStorage.setItem("aarambh-workspace-theme", next ? "dark" : "light");
+    setDarkMode(next);
+  };
   const signOut = useSignOut();
   const profile = useAccountProfile();
 
@@ -29,6 +42,16 @@ export function AppHeader({ title }: { title?: string }) {
         <CalendarDays className="size-3.5 text-primary" />
         <span className="min-w-32">{today}</span>
       </div>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="size-10 shrink-0"
+        aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+        title={darkMode ? "Light mode" : "Dark mode"}
+        onClick={toggleTheme}
+      >
+        {darkMode ? <Sun className="size-4" /> : <Moon className="size-4" />}
+      </Button>
       {profile.data?.fullName && (
         <span className="hidden max-w-32 truncate text-sm font-medium text-foreground md:block" title={profile.data.fullName}>
           {profile.data.fullName}

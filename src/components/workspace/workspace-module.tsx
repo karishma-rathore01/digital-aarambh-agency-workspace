@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { addMonths, endOfMonth, format, startOfMonth } from "date-fns";
@@ -91,6 +91,14 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const [bulkClients, setBulkClients] = useState<string[]>([]);
   const [showFestivals, setShowFestivals] = useState(true);
   const [attendanceDate, setAttendanceDate] = useState(() => format(new Date(), "yyyy-MM-dd"));
+  const [attendanceNow, setAttendanceNow] = useState<Date | null>(null);
+  useEffect(() => {
+    if (module !== "attendance") return;
+    const updateClock = () => setAttendanceNow(new Date());
+    updateClock();
+    const interval = window.setInterval(updateClock, 1000);
+    return () => window.clearInterval(interval);
+  }, [module]);
   const [plannedFestival, setPlannedFestival] = useState<Festival | null>(null);
   const [validation, setValidation] = useState("");
   const client = useQueryClient();
@@ -375,27 +383,57 @@ export function WorkspaceModule({ module }: { module: Module }) {
           {message(change.error)}
         </p>
       )}
-      {module === "attendance" && data && (
-        <section className="space-y-3 rounded-xl border bg-card p-4">
-          <h2 className="text-lg font-semibold">Present today · {format(new Date(), "dd MMM yyyy")}</h2>
-          {(() => {
-            const today = format(new Date(), "yyyy-MM-dd");
-            const records = ((monthKey === currentAttendanceMonth ? query.data : todayAttendance.data)?.items ?? []).filter((item) => item.date === today && ["present", "late", "half_day"].includes(item.status ?? ""));
-            return records.length ? (
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {records.map((item) => (
-                  <div key={item.id} className="rounded-md border bg-secondary/20 p-3 text-sm">
-                    <strong>{data.people.find((person) => person.id === item.assignee_id)?.name ?? (role === "member" ? "My attendance" : "Team member")}</strong>
-                    <p className="text-muted-foreground">{label(item.status ?? "unknown")}
-                      {item.clock_in_at ? ` · In ${attendanceTime(item.clock_in_at)}` : ""}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            ) : <p className="text-sm text-muted-foreground">No members marked present yet.</p>;
-          })()}
+      {module === "attendance" && (
+        <section className="min-w-0 rounded-xl border bg-card px-4 py-3">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Today · Office attendance</p>
+          <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h2 className="text-lg font-semibold">{attendanceNow ? format(attendanceNow, "EEEE, dd MMMM yyyy") : "Today's date"}</h2>
+            <time className="text-base font-semibold tabular-nums text-primary" dateTime={attendanceNow?.toISOString()}>
+              {attendanceNow ? format(attendanceNow, "hh:mm:ss a") : "--:--:--"}
+            </time>
+          </div>
         </section>
       )}
+      {module === "attendance" && data && (() => {
+        const today = format(attendanceNow ?? new Date(), "yyyy-MM-dd");
+        const records = ((monthKey === currentAttendanceMonth ? query.data : todayAttendance.data)?.items ?? []).filter((item) => item.date === today);
+        const groups = [
+          { key: "present", title: "Present", items: records.filter((item) => ["present", "late", "half_day"].includes(item.status ?? "")) },
+          { key: "absent", title: "Absent", items: records.filter((item) => item.status === "absent") },
+          { key: "leave", title: "On Leave", items: records.filter((item) => item.status === "leave") },
+        ];
+        return (
+          <section className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
+            <h2 className="text-lg font-semibold">Today's attendance summary</h2>
+            <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
+              {groups.map((group) => (
+                <details key={group.key} className="group min-w-0 rounded-lg border bg-secondary/20 open:bg-secondary/30">
+                  <summary className="flex min-w-0 cursor-pointer list-none items-center justify-between gap-2 p-3 [&::-webkit-details-marker]:hidden">
+                    <div className="min-w-0">
+                      <span className="block text-xs font-medium text-muted-foreground">{group.title}</span>
+                      <span className="block text-2xl font-bold tabular-nums">{group.items.length}</span>
+                    </div>
+                    <span className="shrink-0 text-xs text-muted-foreground group-open:rotate-180" aria-hidden="true">⌄</span>
+                  </summary>
+                  <div className="max-h-64 space-y-2 overflow-y-auto border-t p-3 text-sm">
+                    {group.items.length ? group.items.map((item) => (
+                      <div key={item.id} className="min-w-0 rounded-md bg-card p-2">
+                        <p className="break-words font-medium">{data.people.find((person) => person.id === item.assignee_id)?.name ?? (role === "member" ? "My attendance" : "Team member")}</p>
+                        <p className="break-words text-xs text-muted-foreground">
+                          {label(item.status ?? group.key)}
+                          {item.clock_in_at ? ` · In ${attendanceTime(item.clock_in_at)}` : ""}
+                          {item.clock_out_at ? ` · Out ${attendanceTime(item.clock_out_at)}` : ""}
+                        </p>
+                      </div>
+                    )) : <p className="text-muted-foreground">No recorded {group.title.toLowerCase()} entries today.</p>}
+                  </div>
+                </details>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">Counts reflect recorded attendance only; members without records are not automatically marked absent.</p>
+          </section>
+        );
+      })()}
       {(module === "calendar" || module === "attendance") && (
         <div className="space-y-3 rounded-xl border bg-card p-3">
           <div className="flex items-center justify-between gap-2">
