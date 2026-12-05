@@ -4,8 +4,7 @@ import { FounderAttendance, OfficeAttendance } from "@/components/workspace/offi
 import { ArrowUpRight } from "lucide-react";
 import { TeamWorkDashboard, UrgentWork } from "@/components/workspace/team-operations-dashboard";
 import { moduleMeta } from "@/components/workspace/module-meta";
-import { LeaveApplications, MyDailyPlanSummary, TeamClassifications, FounderDailyPlans, MyRoleAndDepartment } from "@/components/workspace/daily-work-and-leave";
-import { SalesActivityTracker } from "@/components/workspace/sales-activity-tracker";
+import { LeaveApplications, MyDailyPlanSummary, TeamClassifications, FounderDailyPlans, MyRoleAndDepartment, DepartmentSalesReport } from "@/components/workspace/daily-work-and-leave";
 import { useWorkspaceRole } from "@/components/workspace/workspace-role";
 import { isShared, modules } from "@/lib/workspace-mvp";
 
@@ -65,7 +64,7 @@ function Index() {
             );
           })}
       </section>
-      {role !== null && <SalesActivityTracker founder={founder} />}
+      {role !== null && <DepartmentSalesReport founder={founder} />}
       {founder && <TeamWorkDashboard />}
     </div>
   );

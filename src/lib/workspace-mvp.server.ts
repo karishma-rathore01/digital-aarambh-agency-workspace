@@ -948,8 +948,20 @@ export async function addSalesActivity(ctx: PinContext, input: SalesActivityInpu
   if (error) failed("save sales activity");
 }
 
+// Do not rely on a hidden UI alone: prevent non-sales employees from accessing
+// or writing daily sales reports through the server functions.
+async function requireSalesDepartment(ctx: PinContext, role: string) {
+  if (role === "founder") return;
+  const {data,error} = await db().from("workspace_member_classifications")
+    .select("department").eq("member_id",ctx.userId).maybeSingle();
+  if (error) failed("verify sales department");
+  if (data?.department !== "sales_marketing")
+    throw new Error("Daily sales reports are available only to Sales & Marketing members.");
+}
+
 export async function listDailySalesReports(ctx: PinContext, month: string): Promise<DailySalesReport[]> {
   const role = await roleFor(ctx, "pipeline");
+  await requireSalesDepartment(ctx,role);
   const [start,end] = monthBounds(month);
   let request = db().from("workspace_daily_sales_reports")
     .select("id,member_id,report_date,new_calls,interested,not_interested,no_response,details_shared,follow_ups,updated_at")
@@ -972,7 +984,8 @@ export async function listDailySalesReports(ctx: PinContext, month: string): Pro
 }
 
 export async function saveDailySalesReport(ctx: PinContext, input: DailySalesReportInput) {
-  await roleFor(ctx,"pipeline");
+  const role = await roleFor(ctx,"pipeline");
+  await requireSalesDepartment(ctx,role);
   // Always bind the owner to the authenticated user; do not accept member_id from clients.
   const {error} = await db().from("workspace_daily_sales_reports").upsert({
     ...input, member_id:ctx.userId,updated_at:new Date().toISOString(),

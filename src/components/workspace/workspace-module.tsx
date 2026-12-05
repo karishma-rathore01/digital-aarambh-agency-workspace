@@ -47,7 +47,7 @@ import { ClientDetails } from "./client-details";
 import { OfficeAttendance } from "./office-attendance";
 import { AttendanceTimeEditor } from "./attendance-time-editor";
 import { DeleteRecordButton } from "./delete-record-button";
-import { SalesActivityTracker } from "./sales-activity-tracker";
+import { DepartmentSalesReport } from "./daily-work-and-leave";
 import { getRouteApi } from "@tanstack/react-router";
 
 const accountRoute = getRouteApi("/_authenticated");
@@ -553,7 +553,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
           </div>
         </section>
       )}
-      {data && module === "pipeline" && <SalesActivityTracker founder={data.role === "founder"} />}
+      {data && module === "pipeline" && <DepartmentSalesReport founder={data.role === "founder"} />}
       {data && module === "pipeline" && (
         <section className="space-y-3 rounded-xl border bg-card p-4">
           <h2 className="text-lg font-semibold">Priority Clients</h2>

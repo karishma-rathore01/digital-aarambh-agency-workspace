@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useWorkspaceRole } from "./workspace-role";
+import { SalesActivityTracker } from "./sales-activity-tracker";
 import { useSignOut } from "@/hooks/use-sign-out";
 import {
   getMyDailyWork, submitMyDailyPlan, getFounderDailyPlans, getWorkspaceLeaveRequests, requestWorkspaceLeave,
@@ -30,6 +31,15 @@ export function useMemberWork(enabled: boolean) {
   const fn = useServerFn(getMyDailyWork);
   return useQuery({ queryKey: ["daily-member-work"], queryFn: () => fn(), enabled,
     refetchInterval: 45_000, refetchOnWindowFocus: true, retry: false });
+}
+
+// Only Sales & Marketing members see the daily sales report. Founder retains
+// full reporting access; members without a department assignment do not see it.
+export function DepartmentSalesReport({ founder }: { founder: boolean }) {
+  const query = useMemberWork(!founder);
+  if (founder) return <SalesActivityTracker founder />;
+  if (query.data?.classification?.department !== "sales_marketing") return null;
+  return <SalesActivityTracker founder={false} />;
 }
 
 export function TaskNotificationBell() {
