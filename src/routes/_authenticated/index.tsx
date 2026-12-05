@@ -4,6 +4,7 @@ import { FounderAttendance, OfficeAttendance } from "@/components/workspace/offi
 import { ArrowUpRight } from "lucide-react";
 import { TeamWorkDashboard, UrgentWork } from "@/components/workspace/team-operations-dashboard";
 import { moduleMeta } from "@/components/workspace/module-meta";
+import { LeaveApplications, MyDailyPlanSummary, TeamClassifications, FounderDailyPlans, MyRoleAndDepartment } from "@/components/workspace/daily-work-and-leave";
 import { SalesActivityTracker } from "@/components/workspace/sales-activity-tracker";
 import { useWorkspaceRole } from "@/components/workspace/workspace-role";
 import { isShared, modules } from "@/lib/workspace-mvp";
@@ -36,6 +37,11 @@ function Index() {
       ) : (
         role === "member" && <OfficeAttendance memberId={user.id} />
       )}
+      {!founder && <MyRoleAndDepartment />}
+      {!founder && <MyDailyPlanSummary />}
+      <LeaveApplications founder={founder} />
+      {founder && <FounderDailyPlans />}
+      {founder && <TeamClassifications />}
       {founder ? <FounderInbox /> : <SubmitToFounder />}
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Workspace modules">
         {modules

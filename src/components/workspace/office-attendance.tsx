@@ -62,8 +62,10 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
   const inAt = today?.clock_in_at;
   const outAt = today?.clock_out_at;
   useEffect(() => {
-    if (inAt)
+    if (inAt) {
       void client.invalidateQueries({ queryKey: ["workspace-mvp", "member", "attendance"] });
+      void client.invalidateQueries({ queryKey: ["daily-member-work"] });
+    }
   }, [client, inAt, outAt]);
   return (
     <section className="space-y-3 rounded-2xl border bg-card p-5">

@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { useAccountProfile } from "@/components/workspace/account-settings";
 
+import { TaskNotificationBell } from "@/components/workspace/daily-work-and-leave";
+
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 
@@ -52,6 +54,7 @@ export function AppHeader({ title }: { title?: string }) {
       >
         {darkMode ? <Sun className="size-4" /> : <Moon className="size-4" />}
       </Button>
+      <TaskNotificationBell />
       {profile.data?.fullName && (
         <span className="hidden max-w-32 truncate text-sm font-medium text-foreground md:block" title={profile.data.fullName}>
           {profile.data.fullName}

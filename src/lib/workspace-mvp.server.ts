@@ -32,6 +32,7 @@ import {
   type SalesActivityRecord,
   type DailySalesReportInput,
   type DailySalesReport,
+  type DailyPlanInput, type MemberClassificationInput, type LeaveRequestInput, type LeaveReviewInput,
 } from "./workspace-mvp";
 
 import {
@@ -977,4 +978,128 @@ export async function saveDailySalesReport(ctx: PinContext, input: DailySalesRep
     ...input, member_id:ctx.userId,updated_at:new Date().toISOString(),
   },{onConflict:"member_id,report_date"});
   if (error) failed("save daily sales report");
+}
+
+// Workspace operations: every endpoint performs its own role check. Client-supplied IDs
+// are never used to choose whose daily plan/leave request gets created.
+export async function myDailyWork(ctx: PinContext) {
+  const role = await roleFor(ctx, "overview", true);
+  if (role !== "member") throw new Error("Only team members can view personal work.");
+  const date = indiaAttendanceDate();
+  const [attendance, plan, assignments, classification] = await Promise.all([
+    db().from("workspace_attendance").select("clock_in_at,clock_out_at")
+      .eq("member_id", ctx.userId).eq("work_date", date).maybeSingle(),
+    db().from("workspace_daily_plans").select("tasks,submitted_at")
+      .eq("member_id", ctx.userId).eq("work_date", date).maybeSingle(),
+    memberAssignments("workspace_task_assignees",ctx.userId),
+    db().from("workspace_member_classifications").select("seniority,department")
+      .eq("member_id",ctx.userId).maybeSingle(),
+  ]);
+  if (attendance.error || plan.error || classification.error) failed("load daily work");
+  const pending = assignments.length ? await db().from("workspace_tasks")
+    .select("id,title,status,due_on").in("id",assignments)
+    .neq("status","done").order("due_on",{ascending:true,nullsFirst:false}).limit(50) : null;
+  if (pending?.error) failed("load pending tasks");
+  return {
+    date, clocked_in: Boolean(attendance.data?.clock_in_at),
+    clocked_out: Boolean(attendance.data?.clock_out_at),
+    plan: (plan.data?.tasks as string[] | undefined) ?? null,
+    pending: (pending?.data ?? []).map((item) => ({ id: item.id as string, title: item.title as string,
+      status: item.status as string, due_on: item.due_on as string | null })),
+    classification: classification.data,
+  };
+}
+
+export async function saveDailyPlan(ctx: PinContext, input: DailyPlanInput) {
+  const role = await roleFor(ctx,"overview");
+  if (role !== "member") throw new Error("Only team members can submit a daily plan.");
+  const date = indiaAttendanceDate();
+  const { data: attendance, error: attendanceError } = await db().from("workspace_attendance")
+    .select("clock_in_at").eq("member_id",ctx.userId).eq("work_date",date).maybeSingle();
+  if (attendanceError) failed("verify daily clock-in");
+  if (!attendance?.clock_in_at) throw new Error("Clock in before submitting today's work plan.");
+  const {error} = await db().from("workspace_daily_plans").upsert({
+    member_id:ctx.userId,work_date:date,tasks:input.tasks,submitted_at:new Date().toISOString(),
+  },{onConflict:"member_id,work_date"});
+  if (error) failed("save daily plan");
+}
+
+export async function listClassifications(ctx: PinContext) {
+  const role = await roleFor(ctx,"overview",true);
+  if (role !== "founder") throw new Error("Founder only.");
+  const [roles, profiles, classifications] = await Promise.all([
+    db().from("user_roles").select("user_id").eq("role","member"),
+    db().from("profiles").select("id,full_name,email"),
+    db().from("workspace_member_classifications").select("member_id,seniority,department"),
+  ]);
+  if (roles.error || profiles.error || classifications.error) failed("load team classifications");
+  const byName = new Map(profiles.data.map((x)=>[x.id,x.full_name?.trim()||x.email||"Team member"]));
+  const byClass = new Map(classifications.data.map((x)=>[x.member_id,x]));
+  return roles.data.map((x)=>({ member_id:x.user_id,name:byName.get(x.user_id)??"Team member",
+    seniority:byClass.get(x.user_id)?.seniority??"team_member",
+    department:byClass.get(x.user_id)?.department??"sales_marketing",
+    configured:byClass.has(x.user_id),
+  })).sort((a,b)=>a.name.localeCompare(b.name));
+}
+export async function saveClassification(ctx: PinContext,input: MemberClassificationInput) {
+  const role = await roleFor(ctx,"team");
+  if (role !== "founder") throw new Error("Founder only.");
+  const {data:member,error:memberError}=await db().from("user_roles").select("user_id")
+    .eq("user_id",input.member_id).eq("role","member").maybeSingle();
+  if (memberError) failed("verify team member");
+  if (!member) throw new Error("Select an active team member.");
+  const {error}=await db().from("workspace_member_classifications")
+    .upsert(input,{onConflict:"member_id"});
+  if(error) failed("save member classification");
+}
+
+export async function listLeaveRequests(ctx: PinContext) {
+  const role = await roleFor(ctx,"overview",true);
+  let query = db().from("workspace_leave_requests")
+    .select("id,member_id,start_date,end_date,reason,status,created_at,reviewed_at")
+    .order("created_at",{ascending:false}).limit(100);
+  if (role === "member") query=query.eq("member_id",ctx.userId);
+  const {data,error}=await query;
+  if(error) failed("load leave requests");
+  const ids=[...new Set(data.map((row)=>row.member_id))];
+  const profiles=ids.length ? await db().from("profiles").select("id,full_name,email").in("id",ids) : null;
+  if(profiles?.error) failed("load leave request names");
+  const names=new Map((profiles?.data??[]).map((x)=>[x.id,x.full_name?.trim()||x.email||"Team member"]));
+  return data.map((row)=>({...row,name:names.get(row.member_id)??"Team member"}));
+}
+export async function requestLeave(ctx: PinContext,input: LeaveRequestInput) {
+  const role = await roleFor(ctx,"overview");
+  if(role!=="member") throw new Error("Only team members can request leave.");
+  // Prevent conflicting pending/approved requests for the same date range.
+  const {data:existing,error:existingError}=await db().from("workspace_leave_requests")
+    .select("id").eq("member_id",ctx.userId).in("status",["pending","approved"])
+    .lte("start_date",input.end_date).gte("end_date",input.start_date).limit(1);
+  if(existingError) failed("check leave overlap");
+  if(existing.length) throw new Error("You already have a pending or approved leave covering these dates.");
+  const {error}=await db().from("workspace_leave_requests")
+    .insert({...input,member_id:ctx.userId});
+  if(error) failed("submit leave request");
+}
+export async function reviewLeave(ctx: PinContext,input: LeaveReviewInput) {
+  const role=await roleFor(ctx,"team");
+  if(role!=="founder") throw new Error("Founder only.");
+  const {error}=await db().rpc("workspace_review_leave",{
+    p_id:input.id,p_decision:input.decision,p_reviewer:ctx.userId,
+  });
+  if(error) throw new Error("Could not review leave. The request may already be reviewed or overlap clocked attendance.");
+}
+
+export async function founderDailyPlans(ctx: PinContext, date: string) {
+  const role = await roleFor(ctx,"team",true);
+  if(role!=="founder") throw new Error("Founder only.");
+  const {data,error}=await db().from("workspace_daily_plans")
+    .select("member_id,work_date,tasks,submitted_at").eq("work_date",date)
+    .order("submitted_at",{ascending:false});
+  if(error) failed("load daily work plans");
+  const ids=[...new Set(data.map(row=>row.member_id))];
+  const profiles=ids.length ? await db().from("profiles").select("id,full_name,email").in("id",ids) : null;
+  if(profiles?.error) failed("load daily plan authors");
+  const names=new Map((profiles?.data??[]).map(x=>[x.id,x.full_name?.trim()||x.email||"Team member"]));
+  return data.map(row=>({member_id:row.member_id,name:names.get(row.member_id)??"Team member",
+    date:row.work_date,tasks:row.tasks as string[],submitted_at:row.submitted_at}));
 }

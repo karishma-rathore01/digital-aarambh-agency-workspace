@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   assignmentSchema,
+  dailyPlanSchema, memberClassificationSchema, leaveRequestSchema, leaveReviewSchema,
   salesActivitySchema,
   salesActivityListSchema,
   dailySalesReportSchema,
@@ -221,4 +222,65 @@ export const saveWorkspaceDailySales = createServerFn({method:"POST"})
   .handler(async ({context,data}) => {
     const {saveDailySalesReport} = await import("./workspace-mvp.server");
     await saveDailySalesReport(context,data);
+  });
+
+export const getMyDailyWork = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { myDailyWork } = await import("./workspace-mvp.server");
+    return myDailyWork(context);
+  });
+
+export const submitMyDailyPlan = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => dailyPlanSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { saveDailyPlan } = await import("./workspace-mvp.server");
+    await saveDailyPlan(context, data);
+  });
+
+export const getWorkspacePeopleClassifications = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { listClassifications } = await import("./workspace-mvp.server");
+    return listClassifications(context);
+  });
+
+export const saveWorkspaceMemberClassification = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => memberClassificationSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { saveClassification } = await import("./workspace-mvp.server");
+    await saveClassification(context, data);
+  });
+
+export const getWorkspaceLeaveRequests = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { listLeaveRequests } = await import("./workspace-mvp.server");
+    return listLeaveRequests(context);
+  });
+
+export const requestWorkspaceLeave = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => leaveRequestSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { requestLeave } = await import("./workspace-mvp.server");
+    await requestLeave(context, data);
+  });
+
+export const reviewWorkspaceLeave = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => leaveReviewSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { reviewLeave } = await import("./workspace-mvp.server");
+    await reviewLeave(context, data);
+  });
+
+export const getFounderDailyPlans = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => attendanceSummaryDateSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { founderDailyPlans } = await import("./workspace-mvp.server");
+    return founderDailyPlans(context, data.date);
   });

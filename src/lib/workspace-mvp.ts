@@ -325,3 +325,25 @@ export type DailySalesReportInput = z.infer<typeof dailySalesReportSchema>;
 export type DailySalesReport = DailySalesReportInput & {
   id: string; member_id: string; posted_by: string; updated_at: string;
 };
+
+// Daily attendance-led planning, role classification and leave approval.
+export const dailyPlanSchema = z.object({
+  tasks: z.array(z.string().trim().min(1).max(160)).min(1).max(20),
+});
+export const memberClassificationSchema = z.object({
+  member_id: id,
+  seniority: z.enum(["lead_member", "team_member", "intern"]),
+  department: z.enum(["video_editor", "web_it_developer", "sales_marketing", "graphic_designer"]),
+});
+export const leaveRequestSchema = z.object({
+  start_date: date, end_date: date, reason: z.string().trim().min(5).max(1000),
+}).refine((entry) => {
+  const start = Date.parse(`${entry.start_date}T00:00:00Z`);
+  const end = Date.parse(`${entry.end_date}T00:00:00Z`);
+  return end >= start && end - start <= 30 * 86400000;
+}, "Leave requests must cover 1–31 days in order.");
+export const leaveReviewSchema = z.object({ id, decision: z.enum(["approved", "rejected"]) });
+export type DailyPlanInput = z.infer<typeof dailyPlanSchema>;
+export type MemberClassificationInput = z.infer<typeof memberClassificationSchema>;
+export type LeaveRequestInput = z.infer<typeof leaveRequestSchema>;
+export type LeaveReviewInput = z.infer<typeof leaveReviewSchema>;
