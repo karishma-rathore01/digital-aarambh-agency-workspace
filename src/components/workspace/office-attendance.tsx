@@ -10,7 +10,7 @@ import {
   syncOfficeClock,
   createOfficeChallenge,
 } from "@/lib/workspace-mvp.functions";
-import { attendanceTime, indiaAttendanceDate } from "@/lib/workspace-mvp";
+import { attendanceTime, effectiveAttendanceStatus, indiaAttendanceDate, missingAttendanceClockOut } from "@/lib/workspace-mvp";
 
 const WORKER_URL = "https://aarambh-office-verifier.digitialaarambh.workers.dev/proof";
 type ProofResult = { proof: string | null; diagnostic: string | null };
@@ -73,6 +73,13 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
   const network = query.data?.network;
   const inAt = today?.clock_in_at;
   const outAt = today?.clock_out_at;
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const todayDate = indiaAttendanceDate(now);
+  const displayRecord = today && { ...today, date: todayDate };
   useEffect(() => {
     if (inAt) {
       void client.invalidateQueries({ queryKey: ["workspace-mvp", "member", "attendance"] });
@@ -97,7 +104,8 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
       </p>
            {today && (
         <p className="text-sm">
-          <span className="font-semibold capitalize">{today.status.replaceAll("_", " ")}</span>
+          <span className="font-semibold capitalize">{effectiveAttendanceStatus(displayRecord!, todayDate, now).replaceAll("_", " ")}</span>
+          {displayRecord && missingAttendanceClockOut(displayRecord, todayDate, now) && " · Missing Clock Out"}
           {today.clock_in_at && ` · In ${attendanceTime(today.clock_in_at)}`}
           {today.clock_out_at && ` · Out ${attendanceTime(today.clock_out_at)}`}
         </p>
@@ -309,7 +317,7 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
           {unmarked > 0 && <p className="text-xs text-muted-foreground">
             {unmarked} member(s) have no attendance recorded for this date; not counted as absent on ongoing days or Sundays.
           </p>}
-          <p className="text-xs text-muted-foreground">For past dates, missing Clock Out appears under Leave (Missing Clock Out). This is a calculated classification; original time records are preserved. Founder can correct times in Attendance history.</p>
+          <p className="text-xs text-muted-foreground">From 10:00 PM IST on the attendance date, missing Clock Out appears under Leave (Missing Clock Out). This is a calculated classification; original time records are preserved. Founder can correct times in Attendance history.</p>
         </>;
       })()}
     </section>

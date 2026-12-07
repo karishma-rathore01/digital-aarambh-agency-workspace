@@ -518,7 +518,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
             {Array.from({ length: endOfMonth(month).getDate() }, (_, i) => {
               const date = `${format(month, "yyyy-MM")}-${String(i + 1).padStart(2, "0")}`;
               const records = data.items.filter((item) => item.date === date);
-              const present = records.filter((item) => ["present", "late", "half_day"].includes(effectiveAttendanceStatus(item, indiaAttendanceDate()))).length;
+              const present = records.filter((item) => ["present", "late", "half_day"].includes(effectiveAttendanceStatus(item, indiaAttendanceDate(attendanceNow ?? new Date()), attendanceNow ?? new Date()))).length;
               const isSunday = new Date(month.getFullYear(), month.getMonth(), i + 1).getDay() === 0;
               return <button key={date} type="button" onClick={() => setAttendanceDate(date)}
                 aria-label={`${format(new Date(month.getFullYear(), month.getMonth(), i + 1), "EEEE, d MMMM yyyy")}, ${present} present`}
@@ -537,7 +537,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
                     <span>{data.people.find((person) => person.id === item.assignee_id)?.name ?? (role === "member" ? "My attendance" : "Team member")}</span>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-muted-foreground">
-                        {label(effectiveAttendanceStatus(item, indiaAttendanceDate()))}{missingAttendanceClockOut(item, indiaAttendanceDate()) ? " · Missing Clock Out" : ""}
+                        {label(effectiveAttendanceStatus(item, indiaAttendanceDate(attendanceNow ?? new Date()), attendanceNow ?? new Date()))}{missingAttendanceClockOut(item, indiaAttendanceDate(attendanceNow ?? new Date()), attendanceNow ?? new Date()) ? " · Missing Clock Out" : ""}
                         {` · In: ${item.clock_in_at ? attendanceTime(item.clock_in_at) : "Not recorded"}`}
                         {` · Out: ${item.clock_out_at ? attendanceTime(item.clock_out_at) : "Not recorded"}`}
                       </span>

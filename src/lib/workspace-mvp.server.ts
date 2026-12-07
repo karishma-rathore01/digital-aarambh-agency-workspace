@@ -633,7 +633,8 @@ export async function officeNetworkSetup(ctx: PinContext, enroll: boolean, proof
 // Does not alter the saved record, so Founder corrections automatically restore Present.
 export async function founderAttendanceSummary(ctx: PinContext, date: string) {
   await roleFor(ctx, "team", true);
-  const today = indiaAttendanceDate();
+  const now = new Date();
+  const today = indiaAttendanceDate(now);
   if (date > today) throw new Error("Select today or an earlier date.");
   const [roles, attendance] = await Promise.all([
     db().from("user_roles").select("user_id").eq("role", "member"),
@@ -658,7 +659,7 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
       date: record.work_date, status: record.status,
       clock_in_at: record.clock_in_at, clock_out_at: record.clock_out_at,
     };
-    const status = item ? effectiveAttendanceStatus(item, today)
+    const status = item ? effectiveAttendanceStatus(item, today, now)
       : date < today && !isSunday ? "absent" : "unmarked";
     return {
       member_id: memberId, name: names.get(memberId) ?? "Team member",

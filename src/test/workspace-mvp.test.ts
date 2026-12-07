@@ -69,6 +69,19 @@ describe("attendance display status", () => {
     expect(effectiveAttendanceStatus(row, today)).toBe("leave");
     expect(effectiveAttendanceStatus({ ...row, date: today }, today)).toBe("present");
   });
+  it("marks an unclosed clock-in as leave at 10 PM IST on the same date", () => {
+    const date = "2026-12-07";
+    const row = { date, status: "present", clock_in_at: "2026-12-07T03:30:00Z", clock_out_at: null };
+    const before = new Date("2026-12-07T16:29:59Z"); // 21:59:59 IST
+    const cutoff = new Date("2026-12-07T16:30:00Z"); // 22:00:00 IST
+    expect(missingAttendanceClockOut(row, date, before)).toBe(false);
+    expect(effectiveAttendanceStatus(row, date, before)).toBe("present");
+    expect(missingAttendanceClockOut(row, date, cutoff)).toBe(true);
+    expect(effectiveAttendanceStatus(row, date, cutoff)).toBe("leave");
+    expect(effectiveAttendanceStatus({ ...row, clock_out_at: "2026-12-07T16:40:00Z" }, date, cutoff)).toBe("present");
+    expect(effectiveAttendanceStatus({ ...row, status: "leave" }, date, before)).toBe("leave");
+    expect(missingAttendanceClockOut({ ...row, date: "2026-12-08" }, date, cutoff)).toBe(false);
+  });
   it("restores present when clock out is entered, and preserves approved leave", () => {
     const row = { date: "2026-12-04", status: "present", clock_in_at: "2026-12-04T04:30:00Z", clock_out_at: "2026-12-04T12:30:00Z" };
     expect(effectiveAttendanceStatus(row, today)).toBe("present");
