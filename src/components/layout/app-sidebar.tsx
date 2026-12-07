@@ -2,7 +2,7 @@ import { moduleMeta } from "@/components/workspace/module-meta";
 import { useWorkspaceRole } from "@/components/workspace/workspace-role";
 import { isShared, modules } from "@/lib/workspace-mvp";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { GraduationCap, LayoutDashboard, Settings, Sparkles, X } from "lucide-react";
+import { LayoutDashboard, Settings, Sparkles, X } from "lucide-react";
 
 import {
   Sidebar,
@@ -86,12 +86,6 @@ export function AppSidebar({ onOpenAccount }: { onOpenAccount: () => void }) {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        {role === "founder" && <SidebarGroup>
-          <SidebarGroupLabel className="eyebrow text-sidebar-muted">Founder</SidebarGroupLabel>
-          <SidebarGroupContent><SidebarMenu><SidebarMenuItem><SidebarMenuButton asChild isActive={pathname === "/intern-overview"} tooltip="Interns & Workforce">
-            <Link to="/intern-overview" onClick={closeMobile}><GraduationCap/><span>Interns & Workforce</span></Link>
-          </SidebarMenuButton></SidebarMenuItem></SidebarMenu></SidebarGroupContent>
-        </SidebarGroup>}
         <SidebarGroup>
           <SidebarGroupLabel className="eyebrow text-sidebar-muted">Modules</SidebarGroupLabel>
           <SidebarGroupContent>

@@ -1,7 +1,7 @@
 import { createFileRoute, getRouteApi, Link } from "@tanstack/react-router";
 import { FounderInbox, SubmitToFounder } from "@/components/workspace/founder-submissions";
 import { FounderAttendance, OfficeAttendance } from "@/components/workspace/office-attendance";
-import { ArrowUpRight, BriefcaseBusiness, GraduationCap } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { TeamWorkDashboard, UrgentWork } from "@/components/workspace/team-operations-dashboard";
 import { moduleMeta } from "@/components/workspace/module-meta";
 import { LeaveApplications, MyDailyPlanSummary, TeamClassifications, FounderDailyPlans, MyRoleAndDepartment, DepartmentSalesReport } from "@/components/workspace/daily-work-and-leave";
@@ -30,10 +30,6 @@ function Index() {
             : "See your assigned work, deadlines and upcoming content in one place."}
         </p>
       </section>
-      {founder && <section className="grid gap-3 sm:grid-cols-2" aria-label="Choose a dashboard">
-        <Link to="/" className="rounded-2xl border bg-card p-5 shadow-card"><BriefcaseBusiness className="mb-2 size-6 text-primary"/><h2 className="text-lg font-semibold">Agency Dashboard</h2><p className="text-sm text-muted-foreground">Members, clients, sales, and operations (current page)</p></Link>
-        <Link to="/intern-overview" className="rounded-2xl border bg-card p-5 shadow-card hover:border-primary"><GraduationCap className="mb-2 size-6 text-primary"/><h2 className="text-lg font-semibold">Intern & Combined Workforce</h2><p className="text-sm text-muted-foreground">Founder-only, read-only view from both Supabase projects</p></Link>
-      </section>}
       <UrgentWork />
       {founder ? (
         <FounderAttendance founderId={user.id} />

@@ -13,20 +13,32 @@ import {
 import { attendanceTime, indiaAttendanceDate } from "@/lib/workspace-mvp";
 
 const WORKER_URL = "https://aarambh-office-verifier.digitialaarambh.workers.dev/proof";
+type ProofResult = { proof: string | null; diagnostic: string | null };
 async function getOfficeProof(issue: (args: { data: { purpose: "status" | "enroll" | "in" | "out" } }) => Promise<string>,
-  purpose: "status" | "enroll" | "in" | "out"): Promise<string | null> {
+  purpose: "status" | "enroll" | "in" | "out"): Promise<ProofResult> {
+  let challenge: string;
   try {
-    const challenge = await issue({ data: { purpose } });
+    challenge = await issue({ data: { purpose } });
+  } catch {
+    return { proof: null, diagnostic: "CHALLENGE_FAILED — Sign in again, then retry." };
+  }
+  try {
     const response = await fetch(WORKER_URL, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ challenge }), cache: "no-store", credentials: "omit",
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      return { proof: null, diagnostic: `WORKER_HTTP_${response.status} — Cloudflare proof request was rejected.` };
+    }
     const data: unknown = await response.json();
     if (!data || typeof data !== "object" || !("proof" in data) ||
-        typeof data.proof !== "string" || data.proof.length > 4096) return null;
-    return data.proof;
-  } catch { return null; }
+        typeof data.proof !== "string" || data.proof.length > 4096) {
+      return { proof: null, diagnostic: "WORKER_RESPONSE_INVALID — Cloudflare did not return a valid proof." };
+    }
+    return { proof: data.proof, diagnostic: null };
+  } catch {
+    return { proof: null, diagnostic: "WORKER_UNREACHABLE — Check your browser network and Cloudflare access." };
+  }
 }
 
 
@@ -38,7 +50,7 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
   const query = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const proof = await getOfficeProof(challenge, "in");
+      const { proof } = await getOfficeProof(challenge, "in");
       return clock({ data: { action: "in", proof } });
     },
     refetchOnMount: "always",
@@ -49,7 +61,7 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
   });
   const checkout = useMutation({
     mutationFn: async () => {
-      const proof = await getOfficeProof(challenge, "out");
+      const { proof } = await getOfficeProof(challenge, "out");
       return clock({ data: { action: "out", proof } });
     },
     onSuccess: async (data) => {
@@ -129,21 +141,26 @@ const networkDiagnosticLabels = {
 export function FounderAttendance({ founderId }: { founderId: string }) {
   const list = useServerFn(listFounderAttendanceSummary);
   const [selectedDate, setSelectedDate] = useState(() => indiaAttendanceDate());
+  const [proofDiagnostic, setProofDiagnostic] = useState<string | null>(null);
   const setup = useServerFn(configureOfficeNetwork);
   const challenge = useServerFn(createOfficeChallenge);
   const client = useQueryClient();
   const networkKey = ["office-attendance-setup", founderId];
   const network = useQuery({
     queryKey: networkKey,
-    queryFn: async () => setup({ data: {
-      enroll: false, proof: await getOfficeProof(challenge, "status"),
-    } }),
+    queryFn: async () => {
+      const result = await getOfficeProof(challenge, "status");
+      setProofDiagnostic(result.diagnostic);
+      return setup({ data: { enroll: false, proof: result.proof } });
+    },
     retry: false,
   });
   const enroll = useMutation({
-    mutationFn: async () => setup({ data: {
-      enroll: true, proof: await getOfficeProof(challenge, "enroll"),
-    } }),
+    mutationFn: async () => {
+      const result = await getOfficeProof(challenge, "enroll");
+      setProofDiagnostic(result.diagnostic);
+      return setup({ data: { enroll: true, proof: result.proof } });
+    },
     onSuccess: (data) => client.setQueryData(networkKey, data),
   });
   const query = useQuery({
@@ -212,6 +229,17 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
                 </strong>
                 {" · "}
                 {networkDiagnosticLabels[network.data.diagnostic.code]}
+              </p>
+            )}
+            {proofDiagnostic && (
+              <p role="alert" className="break-words text-sm text-destructive">
+                Browser proof diagnostic: {proofDiagnostic}
+              </p>
+            )}
+            {network.data?.diagnostic.code === "NET-PROOF-INVALID" && !proofDiagnostic && (
+              <p className="text-xs text-muted-foreground">
+                Cloudflare returned a proof, but the attendance server rejected it. Verify that
+                OFFICE_VERIFIER_KEY matches on the Worker and the application server, and sign in again.
               </p>
             )}
             {network.data && "edgeMetadata" in network.data.diagnostic && (
