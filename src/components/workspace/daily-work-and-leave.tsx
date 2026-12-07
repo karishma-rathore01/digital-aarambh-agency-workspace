@@ -74,6 +74,14 @@ export function TaskNotificationBell() {
   </div>;
 }
 
+// Use India time regardless of the employee's device timezone.
+function afterSixPmIndia(now = new Date()): boolean {
+  const hour = Number(new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata", hour: "2-digit", hourCycle: "h23",
+  }).format(now));
+  return hour >= 18;
+}
+
 // Mounted in the authenticated shell: the prompt works on every workspace page.
 export function MandatoryDailyPlanner() {
   const signOut = useSignOut();
@@ -84,9 +92,12 @@ export function MandatoryDailyPlanner() {
   const [tasks,setTasks] = useState([""]);
   const [error,setError] = useState("");
   const [date,setDate] = useState(() => indiaAttendanceDate());
+  const [afterSix,setAfterSix] = useState(() => afterSixPmIndia());
   useEffect(()=>{
     const interval = window.setInterval(()=>{
-      const next=indiaAttendanceDate();
+      const now = new Date();
+      const next=indiaAttendanceDate(now);
+      setAfterSix(afterSixPmIndia(now));
       if(next!==date){setDate(next);void client.invalidateQueries({queryKey:["daily-member-work"]});}
     },60_000);
     return ()=>window.clearInterval(interval);
@@ -95,8 +106,8 @@ export function MandatoryDailyPlanner() {
     mutationFn: (values: string[]) => save({data:{tasks:values}}),
     onSuccess: async()=>{setError("");await Promise.all([client.invalidateQueries({queryKey:["daily-member-work"]}),client.invalidateQueries({queryKey:["workspace-mvp"]}),client.invalidateQueries({queryKey:["daily-plan-history"]})]);},
   });
-  // If already clocked in but no plan today, the modal cannot be dismissed.
-  const open=role === "member" && query.data?.date===date && query.data.clocked_in && !query.data.plan;
+  // Only require the plan from 6:00 PM India time, never immediately on clock-in.
+  const open=role === "member" && afterSix && query.data?.date===date && query.data.clocked_in && !query.data.plan;
   function submit(event:FormEvent) {
     event.preventDefault();
     const parsed=dailyPlanSchema.safeParse({tasks:tasks.map(x=>x.trim()).filter(Boolean)});
@@ -106,7 +117,7 @@ export function MandatoryDailyPlanner() {
   return <Dialog open={Boolean(open)} onOpenChange={()=>{}}>
     <DialogContent onEscapeKeyDown={(event)=>event.preventDefault()} onPointerDownOutside={(event)=>event.preventDefault()}>
       <DialogHeader><DialogTitle>Today's work plan is required</DialogTitle>
-        <DialogDescription>Attendance recorded for {date}. Add today's tasks to continue. Existing assignments are shown below; do not duplicate them.</DialogDescription>
+        <DialogDescription>It is after 6:00 PM IST on {date}. Add today's tasks to continue. Existing assignments are shown below; do not duplicate them.</DialogDescription>
       </DialogHeader>
       <form onSubmit={submit} className="space-y-3">
         {query.data?.pending?.length ? <div className="max-h-28 overflow-y-auto rounded-lg border p-2 text-xs text-muted-foreground">
