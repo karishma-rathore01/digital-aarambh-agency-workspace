@@ -8,10 +8,12 @@ const INTERN_PROJECT_ID = "zvjhmktheomgmvdhvvbs";
 function internClient(): SupabaseClient {
   const url = process.env.INTERN_SUPABASE_URL;
   const key = process.env.INTERN_SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error("Intern database connection is not configured.");
-  const parsed = new URL(url);
-  if (parsed.protocol !== "https:" || parsed.hostname !== `${INTERN_PROJECT_ID}.supabase.co` || parsed.pathname !== "/")
-    throw new Error("Intern Supabase project URL does not match the verified project.");
+  if (!url) throw new Error("INTERN_DIAG:URL_NOT_AVAILABLE_TO_SERVER");
+  if (!key) throw new Error("INTERN_DIAG:KEY_NOT_AVAILABLE_TO_SERVER");
+  let parsed: URL;
+  try { parsed = new URL(url); } catch { throw new Error("INTERN_DIAG:INVALID_PROJECT_URL"); }
+  if (parsed.protocol !== "https:" || parsed.hostname !== `${INTERN_PROJECT_ID}.supabase.co` || (parsed.pathname !== "/" && parsed.pathname !== ""))
+    throw new Error("INTERN_DIAG:INVALID_PROJECT_URL");
   return createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
     global: { fetch: (input, init) => {
@@ -43,8 +45,18 @@ export async function readInternOverview() {
     supabaseAdmin.from("user_roles").select("user_id").eq("role", "member").limit(1000),
     supabaseAdmin.from("profiles").select("id,full_name,email").limit(1000),
   ]);
-  if (internProfiles.error || internDetails.error || attendance.error || assignments.error || agencyRoles.error || agencyProfiles.error)
-    throw new Error("Could not load the combined workforce overview. Check connection and permissions.");
+  const results = [internProfiles, internDetails, attendance, assignments, agencyRoles, agencyProfiles];
+  const names = ["INTERN_PROFILES", "INTERN_DETAILS", "INTERN_ATTENDANCE", "INTERN_ASSIGNMENTS", "AGENCY_ROLES", "AGENCY_PROFILES"];
+  const failedIndex = results.findIndex(r => r.error);
+  if (failedIndex !== -1) {
+    const error = results[failedIndex].error;
+    // Expose only a fixed category, never SQL text, credentials or returned data.
+    const kind = error?.code === "42P01" || error?.code === "42703" ? "SCHEMA"
+      : error?.code === "42501" || error?.code === "PGRST301" || error?.code === "PGRST302" ? "PERMISSION"
+      : error?.code === "PGRST000" || error?.code === "PGRST001" ? "CONNECTION"
+      : "QUERY";
+    throw new Error(`INTERN_DIAG:${names[failedIndex]}_${kind}_FAILED`);
+  }
   const details = new Map((internDetails.data ?? []).map(r => [r.user_id, r]));
   const present = new Set((attendance.data ?? []).filter(r =>
     ["Present", "Late", "Half-Day"].includes(r.attendance_status)).map(r => r.intern_id));
