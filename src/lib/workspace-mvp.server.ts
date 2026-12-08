@@ -413,15 +413,28 @@ export async function createItem(ctx: PinContext, input: CreateItem) {
   if (input.module === "tasks") {
     const people = role === "member" ? [ctx.userId] : [...new Set(input.assignee_ids ?? [])];
     for (const person of people) await validateWorkspaceUser(person);
-    if (role === "member" && input.client_id)
-      await validateAssignedClient(ctx.userId, input.client_id);
+    const clientIds = [...new Set([...(input.client_ids ?? []), ...(input.client_id ? [input.client_id] : [])])];
+    // Prevent accidentally creating hundreds of tasks in a single submission.
+    if (input.titles.length * Math.max(clientIds.length, 1) > 100)
+      throw new Error("Create a maximum of 100 tasks at a time (task lines × selected clients).");
+    if (role === "member") {
+      for (const clientId of clientIds) await validateAssignedClient(ctx.userId, clientId);
+    } else {
+      // All selected client IDs must exist; never create tasks with invalid references.
+      for (const clientId of clientIds) {
+        const { data: existing, error } = await db().from("clients").select("id").eq("id", clientId).maybeSingle();
+        if (error || !existing) throw new Error("A selected client is no longer available.");
+      }
+    }
     for (const title of input.titles) {
-      const { data: task, error } = await db().from("workspace_tasks").insert({
-        title, client_id: input.client_id ?? null,
-        assignee_id: people[0] ?? null, due_on: input.due_on ?? null,
-      }).select("id").single();
-      if (error || !task) failed("create task");
-      if (people.length) await writeAssignees("workspace_task_assignees", "task_id", task.id, people);
+      for (const clientId of clientIds.length ? clientIds : [null]) {
+        const { data: task, error } = await db().from("workspace_tasks").insert({
+          title, client_id: clientId,
+          assignee_id: people[0] ?? null, due_on: input.due_on ?? null,
+        }).select("id").single();
+        if (error || !task) failed("create task");
+        if (people.length) await writeAssignees("workspace_task_assignees", "task_id", task.id, people);
+      }
     }
     return;
   }

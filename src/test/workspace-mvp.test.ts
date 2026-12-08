@@ -111,6 +111,9 @@ describe("workspace input rules", () => {
   it("validates multiple tasks, multiple assignees and bulk client assignments", () => {
     const id = "9b922878-f8bf-4d82-80c9-dc40d2038bde";
     expect(createSchema.safeParse({ module: "tasks", titles: ["Edit reel", "Design banner"], assignee_ids: [id] }).success).toBe(true);
+    expect(createSchema.safeParse({ module: "tasks", titles: ["Edit reel"], client_ids: [id], assignee_ids: [id] }).success).toBe(true);
+    expect(createSchema.safeParse({ module: "tasks", titles: ["Edit reel"], client_ids: ["invalid"] }).success).toBe(false);
+    expect(createSchema.safeParse({ module: "tasks", titles: ["Edit reel"], client_ids: Array(51).fill(id) }).success).toBe(false);
     expect(createSchema.safeParse({ module: "tasks", titles: [] }).success).toBe(false);
     expect(createSchema.safeParse({ module: "tasks", titles: [" "] }).success).toBe(false);
     expect(createSchema.safeParse({ module: "tasks", titles: Array(31).fill("Task") }).success).toBe(false);

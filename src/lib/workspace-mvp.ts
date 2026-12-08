@@ -136,7 +136,8 @@ export const createSchema = z.discriminatedUnion("module", [
   z.object({
     module: z.literal("tasks"),
     titles: z.array(title).min(1).max(30),
-    client_id: id.optional(),
+    client_id: id.optional(), // Backward compatibility for existing callers.
+    client_ids: z.array(id).max(50).optional(),
     assignee_ids: z.array(id).max(50).optional(),
     due_on: date.optional(),
   }),

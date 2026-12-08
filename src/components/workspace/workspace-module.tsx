@@ -190,6 +190,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
     }
     if (module === "tasks") {
       values["titles"] = String(values["titles"] ?? "").split("\n").map((value) => value.trim()).filter(Boolean);
+      values["client_ids"] = new FormData(event.currentTarget).getAll("client_ids").map(String);
       delete values["title"];
     }
     if (module === "tasks" || module === "clients") {
@@ -798,13 +799,22 @@ function Fields({
               defaultValue={festival?.name} placeholder={"Graphic: Festival poster\nReel: Product walkthrough\nStory: Behind the scenes"}/>
             <p className="text-xs text-muted-foreground">Maximum 30 items. Use "Graphic: title", "Reel: title" or "Story: title" for different types in one batch. Unprefixed lines use the type selected below.</p>
           </div>}
-          {select(
-            "client_id",
-            "Client",
-            data.clients,
-            module === "calendar" ? "Select a client" : "No client",
-            module === "calendar",
-          )}
+          {module === "tasks" ? (
+            <div className="space-y-2 sm:col-span-2">
+              <Label>Clients (select multiple)</Label>
+              <p className="text-xs text-muted-foreground">
+                Select one or more clients. Each task line will create a separate task for each selected client, with its own status. Leave all unchecked for a general task.
+              </p>
+              <div className="grid max-h-48 gap-2 overflow-y-auto rounded-md border p-2 sm:grid-cols-2">
+                {data.clients.length ? data.clients.map((client) => (
+                  <label key={client.id} className="flex items-center gap-2 rounded-md border p-2 text-sm">
+                    <input type="checkbox" name="client_ids" value={client.id} className="accent-primary" />
+                    <span className="break-words">{client.name}</span>
+                  </label>
+                )) : <p className="text-sm text-muted-foreground">No clients available. You can still add a general task.</p>}
+              </div>
+            </div>
+          ) : select("client_id", "Client", data.clients, "Select a client", true)}
           {data.role === "founder" && (module === "tasks" ? (
             <div className="space-y-2 sm:col-span-2">
               <Label>Assign tasks to (select multiple)</Label>
