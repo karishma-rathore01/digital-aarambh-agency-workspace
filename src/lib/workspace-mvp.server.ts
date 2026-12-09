@@ -675,7 +675,7 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
     const status = item ? effectiveAttendanceStatus(item, today, now)
       : date < today && !isSunday ? "absent" : "unmarked";
     return {
-      member_id: memberId, name: names.get(memberId) ?? "Team member",
+      member_id: memberId, id: record?.id ?? null, name: names.get(memberId) ?? "Team member",
       status,
       reason: item && status === "leave" && record?.status !== "leave" ? "Missing Clock Out" : null,
       clock_in_at: record?.clock_in_at ?? null,

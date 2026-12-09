@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react";
 
-import { MandatoryDailyPlanner } from "@/components/workspace/daily-work-and-leave";
 import { AccountSettings } from "@/components/workspace/account-settings";
 import { FounderPinGate } from "@/components/auth/founder-pin-gate";
 import { Toaster } from "@/components/ui/sonner";
@@ -21,7 +20,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           </SidebarInset>
         </div>
       </SidebarProvider>
-      <MandatoryDailyPlanner />
       <AccountSettings open={accountOpen} onOpenChange={setAccountOpen} />
       <Toaster position="bottom-center" />
     </FounderPinGate>

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Wifi } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DeleteRecordButton } from "@/components/workspace/delete-record-button";
 import {
   configureOfficeNetwork,
   listFounderAttendanceSummary,
@@ -308,6 +309,11 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
                         {item.clock_in_at ? ` · In ${attendanceTime(item.clock_in_at)}` : ""}
                         {item.clock_out_at ? ` · Out ${attendanceTime(item.clock_out_at)}` : ""}
                       </p>
+                      {item.id && (
+                        <div className="mt-2">
+                          <DeleteRecordButton module="attendance" id={item.id} name={item.name} date={selectedDate} />
+                        </div>
+                      )}
                     </div>
                   )) : <p className="text-sm text-muted-foreground">No {group.title.toLowerCase()} members.</p>}
                 </div>

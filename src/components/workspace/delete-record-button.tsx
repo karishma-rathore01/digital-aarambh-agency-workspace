@@ -42,9 +42,8 @@ export function DeleteRecordButton({
       toast.success(teamAccess ? "Workspace access removed" : `${kind} deleted`);
       void client.invalidateQueries({ queryKey: ["workspace-mvp", "founder", module] });
       if (module === "attendance") {
-        void client.invalidateQueries({
-          queryKey: ["workspace-mvp", "founder", "attendance-today"],
-        });
+        void client.invalidateQueries({ queryKey: ["workspace-mvp", "founder", "attendance-today"] });
+        void client.invalidateQueries({ queryKey: ["office-attendance"] });
       }
       if (module === "urgent") {
         void client.invalidateQueries({ queryKey: ["workspace-mvp", "urgent"] });

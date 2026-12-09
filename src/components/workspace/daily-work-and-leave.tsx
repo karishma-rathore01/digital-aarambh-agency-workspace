@@ -1,16 +1,14 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Bell, ClipboardList } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useWorkspaceRole } from "./workspace-role";
 import { SalesActivityTracker } from "./sales-activity-tracker";
-import { useSignOut } from "@/hooks/use-sign-out";
 import {
   getMyDailyWork, getMyDailyPlanHistory, submitMyDailyPlan, getFounderDailyPlans, getWorkspaceLeaveRequests, requestWorkspaceLeave,
   reviewWorkspaceLeave, getWorkspacePeopleClassifications, saveWorkspaceMemberClassification,
@@ -72,69 +70,6 @@ export function TaskNotificationBell() {
       {content}
     </div>}
   </div>;
-}
-
-// Use India time regardless of the employee's device timezone.
-function afterSixPmIndia(now = new Date()): boolean {
-  const hour = Number(new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata", hour: "2-digit", hourCycle: "h23",
-  }).format(now));
-  return hour >= 18;
-}
-
-// Mounted in the authenticated shell: the prompt works on every workspace page.
-export function MandatoryDailyPlanner() {
-  const signOut = useSignOut();
-  const role = useWorkspaceRole();
-  const query = useMemberWork(role === "member");
-  const client = useQueryClient();
-  const save = useServerFn(submitMyDailyPlan);
-  const [tasks,setTasks] = useState([""]);
-  const [error,setError] = useState("");
-  const [date,setDate] = useState(() => indiaAttendanceDate());
-  const [afterSix,setAfterSix] = useState(() => afterSixPmIndia());
-  useEffect(()=>{
-    const interval = window.setInterval(()=>{
-      const now = new Date();
-      const next=indiaAttendanceDate(now);
-      setAfterSix(afterSixPmIndia(now));
-      if(next!==date){setDate(next);void client.invalidateQueries({queryKey:["daily-member-work"]});}
-    },60_000);
-    return ()=>window.clearInterval(interval);
-  },[date,client]);
-  const mutation=useMutation({
-    mutationFn: (values: string[]) => save({data:{tasks:values}}),
-    onSuccess: async()=>{setError("");await Promise.all([client.invalidateQueries({queryKey:["daily-member-work"]}),client.invalidateQueries({queryKey:["workspace-mvp"]}),client.invalidateQueries({queryKey:["daily-plan-history"]})]);},
-  });
-  // Only require the plan from 6:00 PM India time, never immediately on clock-in.
-  const open=role === "member" && afterSix && query.data?.date===date && query.data.clocked_in && !query.data.plan;
-  function submit(event:FormEvent) {
-    event.preventDefault();
-    const parsed=dailyPlanSchema.safeParse({tasks:tasks.map(x=>x.trim()).filter(Boolean)});
-    if(!parsed.success){setError(parsed.error.issues[0]?.message??"Add today's tasks.");return;}
-    mutation.mutate(parsed.data.tasks);
-  }
-  return <Dialog open={Boolean(open)} onOpenChange={()=>{}}>
-    <DialogContent onEscapeKeyDown={(event)=>event.preventDefault()} onPointerDownOutside={(event)=>event.preventDefault()}>
-      <DialogHeader><DialogTitle>Today's work plan is required</DialogTitle>
-        <DialogDescription>It is after 6:00 PM IST on {date}. Add today's tasks to continue. Existing assignments are shown below; do not duplicate them.</DialogDescription>
-      </DialogHeader>
-      <form onSubmit={submit} className="space-y-3">
-        {query.data?.pending?.length ? <div className="max-h-28 overflow-y-auto rounded-lg border p-2 text-xs text-muted-foreground">
-          <strong>Already assigned:</strong> {query.data.pending.map(x=>x.title).join(" · ")}
-        </div> : null}
-        {tasks.map((value,index)=><div key={index} className="flex gap-2">
-          <Input aria-label={`Today's task ${index+1}`} maxLength={160} placeholder={`Task ${index+1}`} value={value}
-            onChange={e=>setTasks(current=>current.map((x,i)=>i===index?e.target.value:x))} />
-          {tasks.length>1 && <Button type="button" variant="outline" onClick={()=>setTasks(current=>current.filter((_,i)=>i!==index))}>Remove</Button>}
-        </div>)}
-        <div className="flex gap-2"><Button type="button" variant="outline" disabled={tasks.length>=20} onClick={()=>setTasks(v=>[...v,""])}>+ Another task</Button>
-          <Button type="submit" disabled={mutation.isPending}>Submit plan</Button></div>
-        {(error||mutation.isError)&&<p role="alert" className="text-sm text-destructive">{error||"Could not save the plan. Retry."}</p>}
-      </form>
-      <div className="flex items-center justify-between gap-2"><p className="text-xs text-muted-foreground">Submit your plan to continue working, or sign out safely.</p><Button type="button" variant="ghost" onClick={signOut}>Sign out</Button></div>
-    </DialogContent>
-  </Dialog>;
 }
 
 export function MyDailyPlanSummary() {
