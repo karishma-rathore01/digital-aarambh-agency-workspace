@@ -303,17 +303,17 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
                 <div className="max-h-64 space-y-2 overflow-y-auto border-t p-3">
                   {group.rows.length ? group.rows.map((item) => (
                     <div key={item.member_id} className="min-w-0 rounded-md bg-card p-2 text-sm">
-                      <p className="break-words font-medium">{item.name}</p>
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <p className="min-w-0 break-words font-medium">{item.name}</p>
+                        {item.id && (
+                          <DeleteRecordButton module="attendance" id={item.id} name={item.name} date={selectedDate} compact />
+                        )}
+                      </div>
                       <p className="break-words text-xs text-muted-foreground">
                         {item.reason ?? group.title}
                         {item.clock_in_at ? ` · In ${attendanceTime(item.clock_in_at)}` : ""}
                         {item.clock_out_at ? ` · Out ${attendanceTime(item.clock_out_at)}` : ""}
                       </p>
-                      {item.id && (
-                        <div className="mt-2">
-                          <DeleteRecordButton module="attendance" id={item.id} name={item.name} date={selectedDate} />
-                        </div>
-                      )}
                     </div>
                   )) : <p className="text-sm text-muted-foreground">No {group.title.toLowerCase()} members.</p>}
                 </div>

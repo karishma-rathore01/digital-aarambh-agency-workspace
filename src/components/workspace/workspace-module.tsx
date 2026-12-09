@@ -228,9 +228,14 @@ export function WorkspaceModule({ module }: { module: Module }) {
     const assignees = item.assignee_ids?.map((id) => data.people.find((p) => p.id === id)?.name).filter(Boolean).join(", ");
     return (
       <article key={item.id} className="min-w-0 rounded-xl border bg-card p-4">
-        <h3 className="break-words font-semibold">
-          {module === "attendance" ? assignee || "My attendance" : item.title}
-        </h3>
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <h3 className="min-w-0 break-words font-semibold">
+            {module === "attendance" ? assignee || "My attendance" : item.title}
+          </h3>
+          {module === "attendance" && isFounder && (
+            <DeleteRecordButton module="attendance" id={item.id} name={assignee || "Team member"} date={item.date} compact />
+          )}
+        </div>
         <p className="mt-1 break-words text-xs text-muted-foreground">
           {[
             module === "calendar" && item.detail ? label(item.detail) : item.detail,
@@ -284,12 +289,6 @@ export function WorkspaceModule({ module }: { module: Module }) {
         {module === "attendance" && isFounder && (
           <div className="mt-3 flex flex-wrap gap-2">
             <AttendanceTimeEditor item={item} name={assignee || "Team member"} />
-            <DeleteRecordButton
-              module="attendance"
-              id={item.id}
-              name={assignee || "Team member"}
-              date={item.date}
-            />
           </div>
         )}
         {isFounder && module === "pipeline" && (
@@ -535,7 +534,16 @@ export function WorkspaceModule({ module }: { module: Module }) {
               <div className="mt-2 space-y-2">
                 {data.items.filter((item) => item.date === attendanceDate).map((item) => (
                   <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-2 text-sm last:border-0">
-                    <span>{data.people.find((person) => person.id === item.assignee_id)?.name ?? (role === "member" ? "My attendance" : "Team member")}</span>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="min-w-0 break-words">{data.people.find((person) => person.id === item.assignee_id)?.name ?? (role === "member" ? "My attendance" : "Team member")}</span>
+                      {data.role === "founder" && (
+                        <DeleteRecordButton
+                          module="attendance" id={item.id}
+                          name={data.people.find((person) => person.id === item.assignee_id)?.name ?? "Team member"}
+                          date={item.date} compact
+                        />
+                      )}
+                    </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-muted-foreground">
                         {label(effectiveAttendanceStatus(item, indiaAttendanceDate(attendanceNow ?? new Date()), attendanceNow ?? new Date()))}{missingAttendanceClockOut(item, indiaAttendanceDate(attendanceNow ?? new Date()), attendanceNow ?? new Date()) ? " · Missing Clock Out" : ""}

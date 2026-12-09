@@ -22,7 +22,8 @@ export function DeleteRecordButton({
   id,
   name,
   date,
-}: DeleteWorkspaceRecord & { name: string; date?: string | null | undefined }) {
+  compact = false,
+}: DeleteWorkspaceRecord & { name: string; date?: string | null | undefined; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const remove = useServerFn(removeWorkspaceRecord);
   const client = useQueryClient();
@@ -66,11 +67,11 @@ export function DeleteRecordButton({
           type="button"
           variant="outline"
           size="sm"
-          className="min-h-11 text-destructive"
+          className={compact ? "h-9 w-9 shrink-0 p-0 text-destructive" : "min-h-11 text-destructive"}
           aria-label={module === "attendance" ? `Delete attendance for ${name}` : `${teamAccess ? "Remove access for" : "Delete"} ${name}`}
         >
-          <Trash2 aria-hidden="true" />
-          {shortAction}
+          <Trash2 aria-hidden="true" className="h-4 w-4" />
+          {!compact && shortAction}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent className="max-h-[calc(100dvh_-_1rem)] w-[calc(100%_-_1rem)] overflow-y-auto rounded-xl p-4 sm:p-6">
