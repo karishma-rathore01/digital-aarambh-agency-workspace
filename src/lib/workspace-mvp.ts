@@ -196,6 +196,7 @@ export type Item = {
   detail?: string | null;
   status?: string;
   date?: string | null;
+  posted_at?: string | null;
   client_id?: string | null;
   assignee_id?: string | null;
   assignee_ids?: string[];

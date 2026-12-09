@@ -300,7 +300,7 @@ export async function listItems(
   }
   const isTask = module === "tasks";
   const columns = isTask
-    ? "id,title,client_id,assignee_id,due_on,status"
+    ? "id,title,client_id,assignee_id,due_on,status,created_at"
     : "id,title,client_id,assignee_id,scheduled_on,channel,channels,content_kind,status,is_graphic";
   let query = db().from(tables[module]).select(columns);
   if (role === "member") {
@@ -326,6 +326,7 @@ export async function listItems(
     client_id: string | null;
     assignee_id: string | null;
     due_on?: string | null;
+    created_at?: string | null;
     scheduled_on?: string;
     channel?: string;
     channels?: string[];
@@ -343,6 +344,7 @@ export async function listItems(
     is_graphic: row.is_graphic ?? false,
     status: row.status,
     date: (isTask ? row.due_on : row.scheduled_on) ?? null,
+    ...(isTask ? { posted_at: row.created_at ?? null } : {}),
     client_id: row.client_id,
     assignee_id: row.assignee_id,
   }));

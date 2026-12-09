@@ -33,7 +33,6 @@ import {
   memberCanCreate,
   scheduleStatuses,
   stages,
-  taskStatuses,
   updateSchema,
   type Choice,
   type Item,
@@ -65,7 +64,7 @@ const actions = {
 const choices = {
   clients: clientStatuses,
   pipeline: stages,
-  tasks: taskStatuses,
+  tasks: [],
   calendar: contentStatuses,
   team: [],
   shoots: scheduleStatuses,
@@ -213,7 +212,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
   function renderItem(item: Item) {
     if (!data) return null;
     const isFounder = data.role === "founder";
-    const options = (module === "pipeline" ? [] : choices[module]).filter((status) => {
+    const options = (module === "pipeline" || module === "tasks" ? [] : choices[module]).filter((status) => {
       const parsed = updateSchema.safeParse({ module, id: item.id, status });
       return (
         parsed.success &&
@@ -241,12 +240,18 @@ export function WorkspaceModule({ module }: { module: Module }) {
             module === "calendar" && item.detail ? label(item.detail) : item.detail,
             clientName,
             module === "attendance" ? null : (assignees || assignee),
-            item.date && module !== "calendar" ? item.date : null,
+            item.date && module !== "calendar" && module !== "tasks" ? item.date : null,
           ]
             .filter(Boolean)
             .join(" · ")}
         </p>
-        {item.status && module !== "pipeline" &&
+        {module === "tasks" && (
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <span>Posted: {item.posted_at ? format(new Date(item.posted_at), "dd MMM yyyy") : "Date unavailable"}</span>
+            {item.date && <span>Due: {format(new Date(`${item.date}T12:00:00`), "dd MMM yyyy")}</span>}
+          </div>
+        )}
+        {item.status && module !== "pipeline" && module !== "tasks" &&
           (options.length ? (
             <select
               className={`${chooseClass} mt-3`}
@@ -630,7 +635,50 @@ export function WorkspaceModule({ module }: { module: Module }) {
           </p>
         </div>
       )}
+      {data && module === "tasks" && (() => {
+        // Founder: full team directory; members: only their own assignments.
+        // Multi-assignee tasks appear under each assigned employee without duplicating records.
+        const people = data.role === "founder"
+          ? data.people
+          : [{ id: user.id, name: data.people.find((person) => person.id === user.id)?.name ?? "My tasks" }];
+        const belongsTo = (item: Item, id: string) =>
+          item.assignee_ids?.includes(id) || (!item.assignee_ids?.length && item.assignee_id === id);
+        const grouped = people.map((person) => ({
+          ...person,
+          tasks: data.items.filter((item) => belongsTo(item, person.id)),
+        }));
+        const unassigned = data.role === "founder"
+          ? data.items.filter((item) => !item.assignee_ids?.length && !item.assignee_id)
+          : [];
+        return (
+          <section className="space-y-3 rounded-xl border bg-card p-4">
+            <h2 className="text-lg font-semibold">Tasks by team member</h2>
+            <p className="text-sm text-muted-foreground">Open a name to view assigned tasks and when each task was posted.</p>
+            {grouped.map((person) => (
+              <details key={person.id} className="group rounded-xl border bg-background">
+                <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-3 px-4 py-3 font-medium [&::-webkit-details-marker]:hidden">
+                  <span className="min-w-0 break-words">{person.name}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{person.tasks.length} task{person.tasks.length === 1 ? "" : "s"} <span aria-hidden="true">⌄</span></span>
+                </summary>
+                <div className="grid gap-3 border-t p-3 sm:grid-cols-2 2xl:grid-cols-3">
+                  {person.tasks.length ? person.tasks.map(renderItem) : <p className="text-sm text-muted-foreground">No tasks assigned yet.</p>}
+                </div>
+              </details>
+            ))}
+            {unassigned.length > 0 && (
+              <details className="rounded-xl border bg-background">
+                <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-3 px-4 py-3 font-medium [&::-webkit-details-marker]:hidden">
+                  <span>Unassigned</span><span className="text-xs text-muted-foreground">{unassigned.length} tasks ⌄</span>
+                </summary>
+                <div className="grid gap-3 border-t p-3 sm:grid-cols-2 2xl:grid-cols-3">{unassigned.map(renderItem)}</div>
+              </details>
+            )}
+            {!grouped.length && !unassigned.length && <p className="text-sm text-muted-foreground">No team members or tasks available yet.</p>}
+          </section>
+        );
+      })()}
       {data &&
+        module !== "tasks" &&
         module !== "calendar" &&
         module !== "pipeline" &&
         module !== "attendance" &&
