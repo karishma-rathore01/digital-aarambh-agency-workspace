@@ -358,6 +358,7 @@ export const leaveRequestSchema = z.object({
   return end >= start && end - start <= 30 * 86400000;
 }, "Leave requests must cover 1–31 days in order.");
 export const leaveReviewSchema = z.object({ id, decision: z.enum(["approved", "rejected"]) });
+export const leaveDeleteSchema = z.object({ id });
 export type DailyPlanInput = z.infer<typeof dailyPlanSchema>;
 export type MemberClassificationInput = z.infer<typeof memberClassificationSchema>;
 export type LeaveRequestInput = z.infer<typeof leaveRequestSchema>;

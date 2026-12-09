@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Bell, ClipboardList } from "lucide-react";
+import { Bell, ClipboardList, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,7 +11,7 @@ import { useWorkspaceRole } from "./workspace-role";
 import { SalesActivityTracker } from "./sales-activity-tracker";
 import {
   getMyDailyWork, getMyDailyPlanHistory, submitMyDailyPlan, getFounderDailyPlans, getWorkspaceLeaveRequests, requestWorkspaceLeave,
-  reviewWorkspaceLeave, getWorkspacePeopleClassifications, saveWorkspaceMemberClassification,
+  reviewWorkspaceLeave, deleteWorkspaceLeave, getWorkspacePeopleClassifications, saveWorkspaceMemberClassification,
 } from "@/lib/workspace-mvp.functions";
 import { indiaAttendanceDate, dailyPlanSchema, leaveRequestSchema, memberClassificationSchema } from "@/lib/workspace-mvp";
 
@@ -125,11 +125,17 @@ export function LeaveApplications({founder}:{founder:boolean}) {
   const list=useServerFn(getWorkspaceLeaveRequests);
   const request=useServerFn(requestWorkspaceLeave);
   const review=useServerFn(reviewWorkspaceLeave);
+  const remove=useServerFn(deleteWorkspaceLeave);
   const query=useQuery({queryKey:["workspace-leaves",founder],queryFn:()=>list(),refetchInterval:45_000,retry:false});
   const add=useMutation({mutationFn:request,onSuccess:()=>client.invalidateQueries({queryKey:["workspace-leaves"]})});
   const decide=useMutation({mutationFn:review,onSuccess:async()=>{
     await client.invalidateQueries({queryKey:["workspace-leaves"]});
     await client.invalidateQueries({queryKey:["workspace-mvp"]});
+  }});
+  const deleteMutation=useMutation({mutationFn:remove,onSuccess:async()=>{
+    await client.invalidateQueries({queryKey:["workspace-leaves"]});
+    await client.invalidateQueries({queryKey:["workspace-mvp"]});
+    await client.invalidateQueries({queryKey:["workspace-attendance"]});
   }});
   const [error,setError]=useState("");
   function submit(event:FormEvent<HTMLFormElement>) {
@@ -155,6 +161,17 @@ export function LeaveApplications({founder}:{founder:boolean}) {
       {query.data?.map(item=><article key={item.id} className="rounded-lg border p-3 text-sm">
         <p className="font-semibold">{founder?`${item.name} · `:""}{item.start_date} – {item.end_date}</p>
         <p className="break-words">{item.reason}</p><p className="mt-1 capitalize text-muted-foreground">{item.status}</p>
+        {founder&&<div className="mt-2 flex justify-end">
+          <Button type="button" size="sm" variant="destructive" disabled={deleteMutation.isPending}
+            aria-label={`Delete leave request for ${item.name}`}
+            onClick={()=>{
+              const note=item.status==="approved"
+                ? "This also removes the approved leave attendance for these dates if unchanged."
+                : "This removes the leave request permanently.";
+              if(window.confirm(`Delete ${item.name}'s leave (${item.start_date} – ${item.end_date})?\n${note}`))
+                deleteMutation.mutate({data:{id:item.id}});
+            }}><Trash2 className="mr-1 size-4"/>Delete</Button>
+        </div>}
         {founder&&item.status==="pending"&&<div className="mt-2 flex gap-2">
           <Button size="sm" disabled={decide.isPending} onClick={()=>decide.mutate({data:{id:item.id,decision:"approved"}})}>Approve</Button>
           <Button size="sm" variant="outline" disabled={decide.isPending} onClick={()=>decide.mutate({data:{id:item.id,decision:"rejected"}})}>Reject</Button>
@@ -162,6 +179,7 @@ export function LeaveApplications({founder}:{founder:boolean}) {
       </article>)}
     </div>
     {decide.isError&&<p role="alert" className="text-sm text-destructive">Could not review this leave. It may overlap recorded attendance.</p>}
+    {deleteMutation.isError&&<p role="alert" className="text-sm text-destructive">Could not delete leave. Its attendance may have been edited. Review attendance before retrying.</p>}
   </section>;
 }
 

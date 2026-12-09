@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   assignmentSchema,
-  dailyPlanSchema, dailyPlanHistorySchema, memberClassificationSchema, leaveRequestSchema, leaveReviewSchema,
+  dailyPlanSchema, dailyPlanHistorySchema, memberClassificationSchema, leaveRequestSchema, leaveReviewSchema, leaveDeleteSchema,
   salesActivitySchema,
   salesActivityListSchema,
   dailySalesReportSchema,
@@ -283,6 +283,14 @@ export const reviewWorkspaceLeave = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { reviewLeave } = await import("./workspace-mvp.server");
     await reviewLeave(context, data);
+  });
+
+export const deleteWorkspaceLeave = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => leaveDeleteSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { deleteLeave } = await import("./workspace-mvp.server");
+    await deleteLeave(context, data.id);
   });
 
 export const getFounderDailyPlans = createServerFn({ method: "POST" })

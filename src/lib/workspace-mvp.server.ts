@@ -1157,6 +1157,15 @@ export async function reviewLeave(ctx: PinContext,input: LeaveReviewInput) {
   if(error) throw new Error("Could not review leave. The request may already be reviewed or overlap clocked attendance.");
 }
 
+export async function deleteLeave(ctx: PinContext, id: string) {
+  const role = await roleFor(ctx, "team");
+  if (role !== "founder") throw new Error("Founder only.");
+  // Atomic RPC removes approval-created leave attendance only when untouched.
+  // It refuses deletion if any attendance day has been manually modified.
+  const { error } = await db().rpc("workspace_delete_leave", { p_id: id });
+  if (error) throw new Error("Could not delete leave. Check if its attendance was already changed.");
+}
+
 export async function founderDailyPlans(ctx: PinContext, date: string) {
   const role = await roleFor(ctx,"team",true);
   if(role!=="founder") throw new Error("Founder only.");
