@@ -618,12 +618,12 @@ type OfficePurpose = "status" | "enroll" | "in" | "out";
 export async function newOfficeChallenge(ctx: PinContext, purpose: OfficePurpose) {
   const role = await roleFor(ctx, purpose === "status" || purpose === "enroll" ? "team-work" : "attendance", true);
   if (purpose === "enroll" && role !== "founder") throw new Error("Founder required.");
-  if ((purpose === "in" || purpose === "out") && role !== "member") throw new Error("Member required.");
   return issueOfficeChallenge(ctx, purpose);
 }
 
 export async function officeNetworkSetup(ctx: PinContext, enroll: boolean, proof: string | null = null) {
-  await roleFor(ctx, "team-work", !enroll);
+  const role = await roleFor(ctx, "team-work", !enroll);
+  if (role !== "founder") throw new Error("Founder required.");
   let candidate: string | undefined;
   let valid = false;
   if (proof) {
@@ -657,7 +657,7 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
   const today = indiaAttendanceDate(now);
   if (date > today) throw new Error("Select today or an earlier date.");
   const [roles, attendance] = await Promise.all([
-    db().from("user_roles").select("user_id").eq("role", "member"),
+    db().from("user_roles").select("user_id").in("role", ["member", "founder"]),
     db().from("workspace_attendance")
       .select("id,member_id,work_date,status,clock_in_at,clock_out_at")
       .eq("work_date", date),
@@ -692,8 +692,7 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
 }
 
 export async function officeClock(ctx: PinContext, action: "in" | "out", proof: string | null = null) {
-  const role = await roleFor(ctx, "attendance", true);
-  if (role !== "member") throw new Error("Attendance check-in is for team members.");
+  await roleFor(ctx, "attendance", true);
   let candidate: string | undefined;
   if (proof) {
     try { candidate = await verifyOfficeProof(ctx, action, proof); }

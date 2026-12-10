@@ -62,8 +62,11 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
   });
   const checkout = useMutation({
     mutationFn: async () => {
-      const { proof } = await getOfficeProof(challenge, "out");
-      return clock({ data: { action: "out", proof } });
+      const { proof, diagnostic } = await getOfficeProof(challenge, "out");
+      if (!proof) throw new Error(diagnostic ?? "Network verification failed.");
+      const result = await clock({ data: { action: "out", proof } });
+      if (result.network !== "verified" || !result.today?.clock_out_at) throw new Error("Clock out not recorded. Connect to the registered office network and retry.");
+      return result;
     },
     onSuccess: async (data) => {
       client.setQueryData(key, data);
@@ -111,16 +114,20 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
           {today.clock_out_at && ` · Out ${attendanceTime(today.clock_out_at)}`}
         </p>
       )}
-      {today?.clock_in_at && !today.clock_out_at && (
+      {!inAt && <p className="text-sm">Clock in is automatic when the registered office network is verified.</p>}
+      <div className="flex flex-wrap gap-2">
+      <Button type="button" variant="outline" disabled={query.isFetching || checkout.isPending} onClick={() => void query.refetch()}>
+        {query.isFetching ? "Checking…" : "Verify network / Clock in"}
+      </Button>
         <Button
           type="button"
           variant="outline"
-          disabled={network !== "verified" || query.isError || checkout.isPending}
+          disabled={!inAt || !!outAt || network !== "verified" || query.isError || checkout.isPending}
           onClick={() => checkout.mutate()}
         >
           {checkout.isPending ? "Recording…" : "Clock out"}
         </Button>
-      )}
+      </div>
       {query.isError && (
         <Button variant="outline" onClick={() => void query.refetch()}>
           Retry
@@ -128,7 +135,7 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
       )}
       {checkout.isError && (
         <p role="alert" className="text-sm text-destructive">
-          Could not clock out. Please retry.
+          {checkout.error instanceof Error ? checkout.error.message : "Could not clock out. Please retry."}
         </p>
       )}
     </section>
@@ -147,9 +154,7 @@ const networkDiagnosticLabels = {
   "NET-PROOF-INVALID": "The network proof was invalid or expired. Recheck the network.",
 } as const;
 
-export function FounderAttendance({ founderId }: { founderId: string }) {
-  const list = useServerFn(listFounderAttendanceSummary);
-  const [selectedDate, setSelectedDate] = useState(() => indiaAttendanceDate());
+export function OfficeNetworkSetup({ founderId }: { founderId: string }) {
   const [proofDiagnostic, setProofDiagnostic] = useState<string | null>(null);
   const setup = useServerFn(configureOfficeNetwork);
   const challenge = useServerFn(createOfficeChallenge);
@@ -170,26 +175,14 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
       setProofDiagnostic(result.diagnostic);
       return setup({ data: { enroll: true, proof: result.proof } });
     },
-    onSuccess: (data) => client.setQueryData(networkKey, data),
-  });
-  const query = useQuery({
-    queryKey: ["workspace-mvp", "founder", "attendance-summary", founderId, selectedDate],
-    queryFn: () => list({ data: { date: selectedDate } }),
-    refetchInterval: 30_000,
-    retry: false,
+    onSuccess: (data) => {
+      client.setQueryData(networkKey, data);
+      void client.invalidateQueries({ queryKey: ["office-attendance", founderId] });
+    },
   });
   return (
-    <section className="space-y-3 rounded-2xl border bg-card p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold">Team attendance overview</h2>
-        <Button asChild variant="outline" size="sm">
-          <Link to="/ops/$module" params={{ module: "attendance" }}>
-            Attendance history
-          </Link>
-        </Button>
-      </div>
-      <details className="rounded-lg border px-3 py-2 text-sm">
-        <summary className="cursor-pointer font-medium">Office network setup</summary>
+      <section className="rounded-2xl border bg-card p-5 text-sm">
+        <h2 className="text-xl font-semibold">Office network setup</h2>
         <div className="space-y-2 py-2">
           <p className="text-muted-foreground">
             Before registering, connect to Airtel_bhav_0430 and turn off VPN. This saves the
@@ -197,7 +190,7 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
           </p>
           {network.data?.network === "verified" ? (
             <p role="status" className="font-semibold">
-              This network is registered for attendance.
+              Registered network · Verified
             </p>
           ) : (
             <>
@@ -210,7 +203,7 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
                 size="sm"
                 variant="outline"
                 disabled={!network.data?.canEnroll || network.isFetching || enroll.isPending}
-                onClick={() => enroll.mutate()}
+                onClick={() => { if (window.confirm("Register this connection as the office network? Confirm you are on office Wi-Fi.")) enroll.mutate(); }}
               >
                 {network.data?.network === "off_network"
                   ? "Replace registered office network"
@@ -265,7 +258,31 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
             </p>
           )}
         </div>
-      </details>
+      </section>
+  );
+}
+
+export function FounderAttendance({ founderId }: { founderId: string }) {
+  const list = useServerFn(listFounderAttendanceSummary);
+  const [selectedDate, setSelectedDate] = useState(() => indiaAttendanceDate());
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: ["workspace-mvp", "founder", "attendance-summary", founderId, selectedDate],
+    queryFn: () => list({ data: { date: selectedDate } }),
+    refetchInterval: 30_000,
+    retry: false,
+  });
+  return (
+    <section className="space-y-3 rounded-2xl border bg-card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xl font-semibold">Team attendance overview</h2>
+        <Button asChild variant="outline" size="sm">
+          <Link to="/ops/$module" params={{ module: "attendance" }}>
+            Attendance history
+          </Link>
+        </Button>
+      </div>
+
       {query.isPending && (
         <p role="status" className="text-sm text-muted-foreground">
           Loading attendance…

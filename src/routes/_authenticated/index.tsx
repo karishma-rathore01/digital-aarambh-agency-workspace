@@ -1,7 +1,7 @@
 import { createFileRoute, getRouteApi, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { FounderInbox, SubmitToFounder } from "@/components/workspace/founder-submissions";
-import { FounderAttendance, OfficeAttendance } from "@/components/workspace/office-attendance";
+import { FounderAttendance, OfficeAttendance, OfficeNetworkSetup } from "@/components/workspace/office-attendance";
 import {
   ArrowUpRight,
   ShieldCheck,
@@ -82,6 +82,8 @@ function Index() {
           {founder ? "Founder access" : "Team access"}
         </div>
       </section>
+      {role !== null && <OfficeAttendance memberId={user.id} />}
+      {founder && <OfficeNetworkSetup founderId={user.id} />}
       <Tabs value={tab} onValueChange={setTab} className="min-w-0">
         <TabsList className="workspace-tabs">
           <TabsTrigger value="overview">
@@ -131,11 +133,7 @@ function Index() {
           </section>
         </TabsContent>
         <TabsContent value="people" className="workspace-tab-content">
-          {founder ? (
-            <FounderAttendance founderId={user.id} />
-          ) : (
-            role === "member" && <OfficeAttendance memberId={user.id} />
-          )}
+          {founder && <FounderAttendance founderId={user.id} />}
           {!founder && <MyRoleAndDepartment />}
           {!founder && <MyDailyPlanSummary />}
           {founder && <FounderDailyPlans />}
