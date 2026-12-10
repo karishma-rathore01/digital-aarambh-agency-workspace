@@ -251,7 +251,7 @@ export function TeamWorkDashboard() {
           <p className="eyebrow text-primary">Founder only</p>
           <h2 className="mt-2 text-2xl font-semibold">Team Work Dashboard</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Assignment history and historical weekly task completions.
+            Pending assignments and weekly task completions.
           </p>
         </div>
         <div className="flex items-center gap-2">

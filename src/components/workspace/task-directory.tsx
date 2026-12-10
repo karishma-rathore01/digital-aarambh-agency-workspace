@@ -7,10 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { saveWorkspaceTaskDetails } from "@/lib/workspace-mvp.functions";
+import { saveWorkspaceTaskDetails, updateWorkspaceItem } from "@/lib/workspace-mvp.functions";
 import { indiaAttendanceDate, type Item, type WorkspaceView } from "@/lib/workspace-mvp";
 import { DeleteRecordButton } from "./delete-record-button";
 import { RecordDates } from "./module-overview";
+
+type TaskStatus = "todo" | "done";
+const taskStatus = (item: Item): TaskStatus => (item.status === "done" ? "done" : "todo");
 
 function TaskRecord({ item, data }: { item: Item; data: WorkspaceView }) {
   const [editing, setEditing] = useState(false);
@@ -23,6 +26,30 @@ function TaskRecord({ item, data }: { item: Item; data: WorkspaceView }) {
       setEditing(false);
       toast.success("Task details saved");
       await cache.invalidateQueries({ queryKey: ["workspace-mvp", data.role, "tasks"] });
+    },
+  });
+  const update = useServerFn(updateWorkspaceItem);
+  const statusMutation = useMutation({
+    mutationFn: (status: TaskStatus) => update({ data: { module: "tasks", id: item.id, status } }),
+    onSuccess: async (_result, status) => {
+      cache.setQueriesData<WorkspaceView>(
+        { queryKey: ["workspace-mvp", data.role, "tasks"] },
+        (previous) =>
+          previous
+            ? {
+                ...previous,
+                items: previous.items.map((record) =>
+                  record.id === item.id ? { ...record, status } : record,
+                ),
+              }
+            : previous,
+      );
+      toast.success(status === "done" ? "Task completed" : "Task moved to To Do");
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: ["workspace-mvp", data.role, "tasks"] }),
+        cache.invalidateQueries({ queryKey: ["workspace-mvp", "team-work"] }),
+        cache.invalidateQueries({ queryKey: ["daily-member-work"] }),
+      ]);
     },
   });
   const client = data.clients.find((c) => c.id === item.client_id)?.name;
@@ -55,6 +82,38 @@ function TaskRecord({ item, data }: { item: Item; data: WorkspaceView }) {
         <span className="max-w-32 truncate rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground">
           {client ?? (item.client_id ? "Client assigned" : "General task")}
         </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-background px-3 py-2">
+        <Label htmlFor={`task-status-${item.id}`} className="text-xs text-muted-foreground">
+          Status
+        </Label>
+        <select
+          id={`task-status-${item.id}`}
+          aria-label={`Status for ${item.title}`}
+          className={`ml-auto min-h-9 rounded-md border px-3 text-sm font-medium ${taskStatus(item) === "done" ? "bg-success/10 text-success" : "bg-muted text-foreground"}`}
+          value={taskStatus(item)}
+          disabled={statusMutation.isPending}
+          onChange={(event) => {
+            const value = event.target.value;
+            if ((value === "todo" || value === "done") && value !== taskStatus(item))
+              statusMutation.mutate(value);
+          }}
+        >
+          <option value="todo">To Do</option>
+          <option value="done">Completed</option>
+        </select>
+        {statusMutation.isPending && (
+          <span role="status" className="text-xs text-muted-foreground">
+            Saving…
+          </span>
+        )}
+        {statusMutation.isError && (
+          <p role="alert" className="w-full text-xs text-destructive">
+            {statusMutation.error instanceof Error
+              ? statusMutation.error.message
+              : "Unable to save status."}
+          </p>
+        )}
       </div>
       <div className="task-detail-box">
         <div className="flex items-center justify-between gap-2">
@@ -142,6 +201,7 @@ export function TaskDirectory({
   const [person, setPerson] = useState("all");
   const [search, setSearch] = useState("");
   const [date, setDate] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | TaskStatus>("all");
   const belongs = (item: Item, id: string) =>
     item.assignee_ids?.includes(id) || (!item.assignee_ids?.length && item.assignee_id === id);
   const people = data.role === "founder" ? data.people : [{ id: userId, name: "My assignments" }];
@@ -167,7 +227,7 @@ export function TaskDirectory({
     count: data.items.length,
   };
   const needle = search.trim().toLowerCase();
-  const tasks = data.items
+  const matchingTasks = data.items
     .filter(
       (i) =>
         (selected.id === "all" ||
@@ -179,6 +239,10 @@ export function TaskDirectory({
           )),
     )
     .sort((a, b) => (b.posted_at ?? "").localeCompare(a.posted_at ?? ""));
+  const tasks =
+    statusFilter === "all"
+      ? matchingTasks
+      : matchingTasks.filter((item) => taskStatus(item) === statusFilter);
   return (
     <section className="task-directory">
       <aside className="workspace-panel self-start">
@@ -260,6 +324,29 @@ export function TaskDirectory({
               Clear
             </Button>
           )}
+        </div>
+        <div className="flex flex-wrap gap-2" aria-label="Filter tasks by status">
+          {(
+            [
+              { value: "all", label: "All tasks" },
+              { value: "todo", label: "To Do" },
+              { value: "done", label: "Completed" },
+            ] as const
+          ).map((option) => (
+            <Button
+              key={option.value}
+              type="button"
+              size="sm"
+              variant={statusFilter === option.value ? "default" : "outline"}
+              aria-pressed={statusFilter === option.value}
+              onClick={() => setStatusFilter(option.value)}
+            >
+              {option.label} ·{" "}
+              {option.value === "all"
+                ? matchingTasks.length
+                : matchingTasks.filter((item) => taskStatus(item) === option.value).length}
+            </Button>
+          ))}
         </div>
         {tasks.length ? (
           tasks.map((i) => <TaskRecord key={i.id} item={i} data={data} />)

@@ -39,7 +39,7 @@ function Page() {
                 </div>
               </div>
               <p className="mt-3 text-sm text-muted-foreground">
-                Explore assigned work and historical weekly delivery records.
+                Explore assigned work and weekly delivery records.
               </p>
             </div>
           </header>

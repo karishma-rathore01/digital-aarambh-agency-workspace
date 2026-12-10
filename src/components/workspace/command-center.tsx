@@ -218,8 +218,8 @@ export function CommandCenter() {
           )}
         </div>
         <div className="workspace-panel flex flex-col">
-          <p className="eyebrow text-primary">Historical delivery</p>
-          <h2 className="mt-1 text-xl font-semibold">Previous completion records</h2>
+          <p className="eyebrow text-primary">Delivery performance</p>
+          <h2 className="mt-1 text-xl font-semibold">Task completion</h2>
           {tasks.data && !tasks.isError ? (
             <>
               <div className="my-5 flex items-center gap-5">
@@ -247,13 +247,13 @@ export function CommandCenter() {
                       {insights.pending.length}
                     </strong>
                     <br />
-                    Other records
+                    To Do
                   </p>
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
                 {tasks.data.items.length
-                  ? "Historical status values are retained; the task register now uses briefs instead of a status workflow."
+                  ? "Live completion metrics based on the task register."
                   : "No tasks have been recorded yet."}
               </p>
             </>

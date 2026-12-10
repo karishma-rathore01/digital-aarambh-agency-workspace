@@ -50,11 +50,11 @@ export function ModuleOverview({
     ],
     tasks: [
       { label: "Task records", value: items.length, hint: "All visible assignments" },
-      { label: "Assigned work", value: assigned, hint: "With a team owner" },
+      { label: "To Do", value: count((i) => i.status !== "done"), hint: "Awaiting completion" },
       {
-        label: "Posted today",
-        value: count((i) => !!i.posted_at && indiaAttendanceDate(new Date(i.posted_at)) === today),
-        hint: "New task entries · IST",
+        label: "Completed",
+        value: count((i) => i.status === "done"),
+        hint: "Finished assignments",
       },
     ],
     calendar: [
