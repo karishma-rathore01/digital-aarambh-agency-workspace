@@ -47,7 +47,7 @@ export const moduleMeta = {
     icon: ClipboardCheck,
   },
   "team-work": {
-    label: "Team Work Dashboard",
+    label: "Team analytics",
     description: "See pending assignments and weekly completions by member.",
     icon: ChartNoAxesColumn,
   },

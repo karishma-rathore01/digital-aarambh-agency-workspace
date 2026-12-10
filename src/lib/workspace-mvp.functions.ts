@@ -31,7 +31,7 @@ export const listWorkspace = createServerFn({ method: "POST" })
   .validator((value: unknown) => listSchema.parse(value))
   .handler(async ({ data, context }) => {
     const { listItems } = await import("./workspace-mvp.server");
-    return listItems(context, data.module, data.month);
+    return listItems(context, data.module, data.month, false, true);
   });
 
 export const createWorkspaceItem = createServerFn({ method: "POST" })

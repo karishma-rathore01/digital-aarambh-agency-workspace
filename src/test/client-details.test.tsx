@@ -82,7 +82,7 @@ describe("shared client information", () => {
     api.saveInfo.mockResolvedValue(undefined);
     const dialog = await openDetails(false);
     fireEvent.click(await dialog.findByRole("button", { name: "Add information" }));
-    fireEvent.change(dialog.getByLabelText("Client information"), {
+    fireEvent.change(dialog.getByRole("textbox", { name: "Client information" }), {
       target: { value: " Brand guidelines: use cream. " },
     });
     fireEvent.click(dialog.getByRole("button", { name: "Save information" }));

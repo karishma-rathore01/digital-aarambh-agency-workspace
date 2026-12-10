@@ -4,6 +4,8 @@ export function validAccountName(value: string): boolean {
   return trimmed.length >= 2 && trimmed.length <= 80;
 }
 
+export const accountPasswordMinimum = 12;
+
 export function validAccountPassword(value: string): boolean {
-  return value.length >= 6;
+  return value.length >= accountPasswordMinimum;
 }

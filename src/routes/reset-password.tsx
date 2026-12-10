@@ -5,6 +5,7 @@ import { AuthCard } from "@/components/auth/auth-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { validAccountPassword, accountPasswordMinimum } from "@/lib/account-settings";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/reset-password")({
@@ -39,7 +40,7 @@ function ResetPassword() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (password.length < 8) return setError("Use at least 8 characters.");
+    if (!validAccountPassword(password)) return setError("Use at least 12 characters.");
     if (password !== confirm) return setError("The passwords don't match.");
     setBusy(true);
     const { error } = await supabase.auth.updateUser({ password });
@@ -56,11 +57,11 @@ function ResetPassword() {
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="pw">New password</Label>
-            <Input id="pw" type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Input id="pw" type="password" autoComplete="new-password" minLength={accountPasswordMinimum} required value={password} onChange={(e) => setPassword(e.target.value)} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="pw2">Confirm password</Label>
-            <Input id="pw2" type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+            <Input id="pw2" type="password" autoComplete="new-password" minLength={accountPasswordMinimum} required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
           <Button type="submit" className="w-full" disabled={busy}>

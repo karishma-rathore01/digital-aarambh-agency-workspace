@@ -32,13 +32,13 @@ export function AppSidebar({ onOpenAccount }: { onOpenAccount: () => void }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   return (
-    <Sidebar collapsible="icon">
+    <Sidebar collapsible="icon" className="workspace-sidebar">
       <SidebarHeader className="flex-row items-center justify-between gap-2 px-3 py-4 group-data-[collapsible=icon]:px-2">
         <Link to="/" onClick={closeMobile} className="flex items-center gap-3 overflow-hidden">
           <BrandMark />
           <div className="flex min-w-0 flex-col leading-tight group-data-[collapsible=icon]:hidden">
             <span className="truncate font-display text-base font-semibold text-sidebar-foreground">
-              Digitial Aarambh
+              Digital Aarambh
             </span>
             <span className="truncate text-xs text-sidebar-muted">Agency Workspace</span>
           </div>
@@ -68,7 +68,7 @@ export function AppSidebar({ onOpenAccount }: { onOpenAccount: () => void }) {
                       asChild
                       isActive={active}
                       tooltip={item.title}
-                      className="h-11 lg:h-9 data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground"
+                      className="h-11 lg:h-10 data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground"
                     >
                       <Link
                         to={item.url}
@@ -86,38 +86,49 @@ export function AppSidebar({ onOpenAccount }: { onOpenAccount: () => void }) {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarGroup>
-          <SidebarGroupLabel className="eyebrow text-sidebar-muted">Modules</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {modules
-                .filter((module) => role === "founder" || isShared(module))
-                .map((module) => {
-                  const { label, icon: Icon } = moduleMeta[module];
-                  return (
-                    <SidebarMenuItem key={module}>
-                      <SidebarMenuButton
-                        asChild
-                        tooltip={label}
-                        className="h-11 lg:h-9"
-                        isActive={pathname === `/ops/${module}`}
-                      >
-                        <Link
-                          to="/ops/$module"
-                          params={{ module }}
-                          onClick={closeMobile}
-                          aria-current={pathname === `/ops/${module}` ? "page" : undefined}
+        {[
+          { title: "Client operations", items: ["clients", "pipeline", "calendar", "shoots"] },
+          { title: "Team & delivery", items: ["tasks", "attendance", "team-work", "team"] },
+        ].map((group) => (
+          <SidebarGroup key={group.title}>
+            <SidebarGroupLabel className="eyebrow text-sidebar-muted">
+              {group.title}
+            </SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {modules
+                  .filter(
+                    (module) =>
+                      group.items.includes(module) && (role === "founder" || isShared(module)),
+                  )
+                  .map((module) => {
+                    const { label, icon: Icon } = moduleMeta[module];
+                    const active = pathname === `/ops/${module}`;
+                    return (
+                      <SidebarMenuItem key={module}>
+                        <SidebarMenuButton
+                          asChild
+                          isActive={active}
+                          tooltip={label}
+                          className="h-11 lg:h-10"
                         >
-                          <Icon />
-                          <span>{label}</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  );
-                })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+                          <Link
+                            to="/ops/$module"
+                            params={{ module }}
+                            onClick={closeMobile}
+                            aria-current={active ? "page" : undefined}
+                          >
+                            <Icon />
+                            <span>{label}</span>
+                          </Link>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    );
+                  })}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        ))}
       </SidebarContent>
 
       <SidebarFooter className="px-3 pb-4 group-data-[collapsible=icon]:px-2 group-data-[collapsible=icon]:items-center">
@@ -125,8 +136,11 @@ export function AppSidebar({ onOpenAccount }: { onOpenAccount: () => void }) {
           <SidebarMenuItem>
             <SidebarMenuButton
               tooltip="Account Settings"
-              onClick={() => { closeMobile(); onOpenAccount(); }}
-              className="h-11 lg:h-9"
+              onClick={() => {
+                closeMobile();
+                onOpenAccount();
+              }}
+              className="h-11 lg:h-10"
             >
               <Settings />
               <span>Settings</span>
@@ -135,7 +149,7 @@ export function AppSidebar({ onOpenAccount }: { onOpenAccount: () => void }) {
         </SidebarMenu>
         <div className="flex items-center gap-2 text-xs text-sidebar-muted">
           <Sparkles className="size-4 shrink-0 text-sidebar-primary" />
-          <span className="truncate group-data-[collapsible=icon]:hidden">Internal workspace</span>
+          <span className="truncate group-data-[collapsible=icon]:hidden">Private workspace</span>
         </div>
       </SidebarFooter>
       <SidebarRail />

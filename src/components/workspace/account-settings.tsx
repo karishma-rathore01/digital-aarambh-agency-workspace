@@ -14,7 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { validAccountName, validAccountPassword } from "@/lib/account-settings";
+import { accountPasswordMinimum, validAccountName, validAccountPassword } from "@/lib/account-settings";
 
 const ACCOUNT_KEY = ["my-account-profile"] as const;
 
@@ -83,7 +83,7 @@ export function AccountSettings({ open, onOpenChange }: { open: boolean; onOpenC
     e.preventDefault();
     setPasswordError(null);
     if (!validAccountPassword(newPassword)) {
-      setPasswordError("Use at least 6 characters for your new password.");
+      setPasswordError("Use at least 12 characters for your new password.");
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -149,14 +149,14 @@ export function AccountSettings({ open, onOpenChange }: { open: boolean; onOpenC
             <div className="border-t pt-5">
               <form onSubmit={changePassword} className="space-y-3">
                 <h3 className="font-semibold">Change password</h3>
-                <p className="text-xs text-muted-foreground">At least 6 characters. After changing your password, you'll sign in again. Founder PIN stays unchanged.</p>
+                <p className="text-xs text-muted-foreground">At least 12 characters. After changing your password, you'll sign in again. Founder PIN stays unchanged.</p>
                 <div className="space-y-1.5">
                   <Label htmlFor="account-new-password">New password</Label>
-                  <Input id="account-new-password" type="password" autoComplete="new-password" minLength={6} required value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+                  <Input id="account-new-password" type="password" autoComplete="new-password" minLength={accountPasswordMinimum} required value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="account-confirm-password">Confirm new password</Label>
-                  <Input id="account-confirm-password" type="password" autoComplete="new-password" minLength={6} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+                  <Input id="account-confirm-password" type="password" autoComplete="new-password" minLength={accountPasswordMinimum} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
                 </div>
                 {passwordError && <p role="alert" className="text-sm text-destructive">{passwordError}</p>}
                 <Button type="submit" disabled={passwordBusy}>{passwordBusy ? "Updating…" : "Change password"}</Button>

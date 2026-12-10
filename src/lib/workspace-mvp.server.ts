@@ -191,8 +191,9 @@ export async function listItems(
   module: Module,
   month?: string,
   todayOnly = false,
+  passive = false,
 ): Promise<WorkspaceView> {
-  const role = await roleFor(ctx, todayOnly ? "team-work" : module, todayOnly);
+  const role = await roleFor(ctx, todayOnly ? "team-work" : module, todayOnly || passive);
   const view: WorkspaceView = { role, items: [], clients: [], people: [] };
   if (module === "team-work") throw new Error("Open Team Work Dashboard from the workspace.");
   if (module === "clients") {
@@ -879,6 +880,10 @@ export async function reviewPrivateSubmission(ctx: PinContext, id: string) {
 export async function updateItem(ctx: PinContext, input: UpdateItem) {
   const role = await roleFor(ctx, input.module);
   if (!canUpdateStatus(role, input)) throw new Error("Only a Founder can set this status.");
+  if (role === "member" && input.module === "tasks") {
+    const ids = await memberAssignments("workspace_task_assignees", ctx.userId);
+    if (!ids.includes(input.id)) throw new Error("This task is not assigned to you.");
+  }
   const column = input.module === "pipeline" ? "stage" : "status";
   let query = db()
     .from(tables[input.module])
@@ -886,10 +891,7 @@ export async function updateItem(ctx: PinContext, input: UpdateItem) {
     .eq("id", input.id);
   if (isSchedule(input.module)) query = query.eq("kind", input.module);
   if (role === "member") {
-    if (input.module === "tasks") {
-      const ids = await memberAssignments("workspace_task_assignees", ctx.userId);
-      if (!ids.includes(input.id)) throw new Error("This task is not assigned to you.");
-    } else query = query.eq("assignee_id", ctx.userId);
+    if (input.module !== "tasks") query = query.eq("assignee_id", ctx.userId);
     if (isSchedule(input.module)) query = query.neq("status", "cancelled");
 
   }

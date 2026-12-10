@@ -250,6 +250,13 @@ describe("workspace server authorization", () => {
     expect(api.from).not.toHaveBeenCalled();
   });
 
+  it("checks passive Founder reads without touching the PIN idle timer", async () => {
+    api.pinStatus.mockResolvedValue({role:"founder",verified:false});
+    await expect(listItems(ctx("founder"), "clients", undefined, false, true)).rejects.toThrow("PIN verification required");
+    expect(api.pin).not.toHaveBeenCalled();
+    expect(api.from).not.toHaveBeenCalled();
+  });
+
   it("filters a member's task list using the many-to-many assignment table", async () => {
     const taskAssignments = {
       select: vi.fn().mockReturnThis(),
@@ -259,7 +266,12 @@ describe("workspace server authorization", () => {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockResolvedValue({ data: [], error: null }),
     };
-    api.from.mockReturnValueOnce(taskAssignments).mockReturnValueOnce(ownedClients);
+    api.from.mockImplementation((table) => {
+      if (table === "workspace_tasks") return { select: vi.fn().mockReturnThis() };
+      if (table === "workspace_task_assignees") return taskAssignments;
+      if (table === "workspace_client_assignees") return ownedClients;
+      throw new Error(`Unexpected table: ${table}`);
+    });
     expect(await listItems(ctx("member"), "tasks")).toMatchObject({ role: "member", items: [] });
     expect(taskAssignments.eq).toHaveBeenCalledWith("member_id", "my-account");
     expect(api.pin).not.toHaveBeenCalled();

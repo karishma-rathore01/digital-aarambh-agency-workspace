@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { addMonths, endOfMonth, format, startOfMonth } from "date-fns";
@@ -124,6 +125,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
     queryKey: ["workspace-mvp", role, module, monthKey, user.id],
     queryFn: () => list({ data: { module, month: monthKey } }),
     enabled: permitted,
+    refetchInterval: 60_000,
     retry: false,
   });
   const refresh = async () => {
@@ -145,11 +147,12 @@ export function WorkspaceModule({ module }: { module: Module }) {
     mutationFn: create,
     onSuccess: async () => {
       setOpen(false);
+      toast.success("Record saved");
       await refresh();
     },
   });
-  const change = useMutation({ mutationFn: update, onSuccess: refresh });
-  const assignment = useMutation({ mutationFn: assign, onSuccess: refresh });
+  const change = useMutation({ mutationFn: update, onSuccess: async () => { toast.success("Record updated"); await refresh(); } });
+  const assignment = useMutation({ mutationFn: assign, onSuccess: async () => { toast.success("Assignment saved"); await refresh(); } });
   const bulkAssignment = useMutation({
     mutationFn: bulkAssign,
     onSuccess: async () => {
@@ -161,9 +164,9 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const data = query.data;
   const needle = clientSearch.trim().toLowerCase();
   const visibleItems =
-    module === "clients" && needle
+    needle
       ? (data?.items ?? []).filter((item) =>
-          [item.title, item.detail, item.status].some((value) =>
+          [item.title, item.detail, item.status, item.date, item.posted_at].some((value) =>
             value?.toLowerCase().includes(needle),
           ),
         )
@@ -327,7 +330,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-4 px-3 py-5 sm:space-y-6 sm:px-5 md:py-8 xl:px-8">
-      <header className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border bg-gradient-warm p-4 sm:rounded-3xl sm:p-6 xl:p-8">
+      <header className="flex flex-wrap items-end justify-between gap-4 rounded-xl border bg-card p-4 shadow-card sm:p-6 xl:p-7">
         <div>
           <p className="eyebrow text-primary">
             {role === "founder"
@@ -619,19 +622,19 @@ export function WorkspaceModule({ module }: { module: Module }) {
           {bulkAssignment.isSuccess && <p role="status" className="text-sm text-muted-foreground">Client assignments saved.</p>}
         </section>
       )}
-      {data && module === "clients" && data.items.length > 0 && (
+      {data && ["clients", "tasks", "shoots", "team"].includes(module) && data.items.length > 0 && (
         <div className="space-y-2 rounded-xl border bg-card p-4 sm:max-w-lg">
-          <Label htmlFor="client-directory-search">Find a client</Label>
+          <Label htmlFor="client-directory-search">Search {meta.label.toLowerCase()}</Label>
           <Input
             id="client-directory-search"
             type="search"
             className="min-h-11"
-            placeholder="Search by name, location or status"
+            placeholder="Search records by name, date or status"
             value={clientSearch}
             onChange={(event) => setClientSearch(event.target.value)}
           />
           <p className="text-xs text-muted-foreground" role="status">
-            {visibleItems.length} of {data.items.length} clients
+            {visibleItems.length} of {data.items.length} records
           </p>
         </div>
       )}
@@ -645,10 +648,10 @@ export function WorkspaceModule({ module }: { module: Module }) {
           item.assignee_ids?.includes(id) || (!item.assignee_ids?.length && item.assignee_id === id);
         const grouped = people.map((person) => ({
           ...person,
-          tasks: data.items.filter((item) => belongsTo(item, person.id)),
+          tasks: visibleItems.filter((item) => belongsTo(item, person.id)),
         }));
         const unassigned = data.role === "founder"
-          ? data.items.filter((item) => !item.assignee_ids?.length && !item.assignee_id)
+          ? visibleItems.filter((item) => !item.assignee_ids?.length && !item.assignee_id)
           : [];
         return (
           <section className="space-y-3 rounded-xl border bg-card p-4">
@@ -688,8 +691,8 @@ export function WorkspaceModule({ module }: { module: Module }) {
           </div>
         ) : (
           <p className="rounded-xl border border-dashed bg-card p-6 text-muted-foreground">
-            {module === "clients" && needle
-              ? "No clients match your search."
+            {needle
+              ? "No records match your search."
               : module === "clients" && role === "member"
                 ? "No clients available yet."
                 : role === "member"

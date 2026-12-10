@@ -1,4 +1,7 @@
-import { format } from "date-fns";
+import { useRouterState } from "@tanstack/react-router";
+import { moduleMeta } from "@/components/workspace/module-meta";
+import { moduleSchema } from "@/lib/workspace-mvp";
+import { WorkspaceSearch } from "./workspace-search";
 import { CalendarDays, LogOut, Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -11,14 +14,30 @@ import { TaskNotificationBell } from "@/components/workspace/daily-work-and-leav
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 
-export function AppHeader({ title }: { title?: string }) {
+export function AppHeader({ onOpenAccount }: { onOpenAccount: () => void }) {
+  const path = useRouterState({ select: (state) => state.location.pathname });
+  const module = moduleSchema.safeParse(path.split("/").at(-1));
+  const title = module.success ? moduleMeta[module.data].label : "Overview";
   // Rendered after hydration so server and browser time zones can't mismatch.
   const [today, setToday] = useState<string | null>(null);
-  useEffect(() => setToday(format(new Date(), "EEEE, d MMMM yyyy")), []);
+  useEffect(
+    () =>
+      setToday(
+        new Intl.DateTimeFormat("en-IN", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          timeZone: "Asia/Kolkata",
+        }).format(new Date()),
+      ),
+    [],
+  );
   const [darkMode, setDarkMode] = useState(false);
   useEffect(() => {
     const stored = window.localStorage.getItem("aarambh-workspace-theme");
-    const dark = stored === "dark" || (stored !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    const dark =
+      stored === "dark" ||
+      (stored !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
     document.documentElement.classList.toggle("dark", dark);
     setDarkMode(dark);
   }, []);
@@ -38,11 +57,14 @@ export function AppHeader({ title }: { title?: string }) {
         aria-label="Toggle navigation"
       />
       <Separator orientation="vertical" className="h-5" />
-      <span className="truncate font-display text-base font-semibold">{title}</span>
+      <span className="min-w-0 truncate text-sm font-semibold">{title}</span>
 
-      <div className="ml-auto hidden items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-soft sm:flex">
+      <div className="ml-auto flex items-center">
+        <WorkspaceSearch onOpenAccount={onOpenAccount} />
+      </div>
+      <div className="hidden items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-soft sm:flex">
         <CalendarDays className="size-3.5 text-primary" />
-        <span className="min-w-32">{today}</span>
+        <span className="whitespace-nowrap">{today}</span>
       </div>
       <Button
         variant="ghost"
@@ -56,7 +78,10 @@ export function AppHeader({ title }: { title?: string }) {
       </Button>
       <TaskNotificationBell />
       {profile.data?.fullName && (
-        <span className="hidden max-w-32 truncate text-sm font-medium text-foreground md:block" title={profile.data.fullName}>
+        <span
+          className="hidden max-w-32 truncate text-sm font-medium text-foreground md:block"
+          title={profile.data.fullName}
+        >
           {profile.data.fullName}
         </span>
       )}
@@ -65,7 +90,7 @@ export function AppHeader({ title }: { title?: string }) {
         size="sm"
         aria-label="Sign out"
         onClick={signOut}
-        className="ml-auto h-11 min-w-11 shrink-0 sm:ml-0"
+        className="h-11 min-w-11 shrink-0 sm:ml-0"
       >
         <LogOut className="size-4" />
         <span className="hidden sm:inline">Sign out</span>
