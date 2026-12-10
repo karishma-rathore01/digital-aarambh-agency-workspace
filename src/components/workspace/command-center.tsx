@@ -59,11 +59,11 @@ export function CommandCenter() {
       error: clients.isError,
     },
     {
-      label: "Open tasks",
-      count: tasks.data ? insights.pending.length : undefined,
+      label: "Task records",
+      count: tasks.data?.items.length,
       icon: ListTodo,
       module: "tasks" as const,
-      hint: "Assigned work",
+      hint: "All visible assignments",
       error: tasks.isError,
     },
     {
@@ -218,8 +218,8 @@ export function CommandCenter() {
           )}
         </div>
         <div className="workspace-panel flex flex-col">
-          <p className="eyebrow text-primary">Delivery health</p>
-          <h2 className="mt-1 text-xl font-semibold">Task completion</h2>
+          <p className="eyebrow text-primary">Historical delivery</p>
+          <h2 className="mt-1 text-xl font-semibold">Previous completion records</h2>
           {tasks.data && !tasks.isError ? (
             <>
               <div className="my-5 flex items-center gap-5">
@@ -247,13 +247,13 @@ export function CommandCenter() {
                       {insights.pending.length}
                     </strong>
                     <br />
-                    Remaining
+                    Other records
                   </p>
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
                 {tasks.data.items.length
-                  ? "Based on all tasks visible to your role."
+                  ? "Historical status values are retained; the task register now uses briefs instead of a status workflow."
                   : "No tasks have been recorded yet."}
               </p>
             </>

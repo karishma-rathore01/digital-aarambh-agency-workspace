@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { format } from "date-fns";
@@ -41,7 +41,7 @@ export function SalesActivityTracker({founder}:{founder:boolean}) {
   const query = useQuery({queryKey:["daily-sales",month,founder],queryFn:()=>list({data:{month}}),retry:false});
   const legacy = useQuery({queryKey:["sales-activity",month,founder],queryFn:()=>listLegacy({data:{month}}),retry:false});
   const mutation = useMutation({mutationFn:save,onSuccess:()=>cache.invalidateQueries({queryKey:["daily-sales"]})});
-  const rows = (query.data ?? []) as DailySalesReport[];
+  const rows = useMemo(() => (query.data ?? []) as DailySalesReport[], [query.data]);
   const selected = rows.filter((row)=>(!founder || !person || person===row.member_id) && (!day || row.report_date===day));
   const people = [...new Map(rows.map((row)=>[row.member_id,row.posted_by])).entries()];
   const oldEntries = (legacy.data ?? []) as SalesActivityRecord[];
@@ -67,7 +67,7 @@ export function SalesActivityTracker({founder}:{founder:boolean}) {
     mutation.mutate({data:parsed.data});
   }
 
-  return <section className="space-y-4 rounded-xl border bg-card p-4" aria-label="Daily Sales Report">
+  return <section className="workspace-panel space-y-5" aria-label="Daily Sales Report">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 className="text-lg font-semibold">Daily Sales Report</h2>
@@ -83,7 +83,8 @@ export function SalesActivityTracker({founder}:{founder:boolean}) {
       </div>
     </div>
 
-    {!founder && <form onSubmit={submit} className="space-y-4 rounded-lg bg-secondary/30 p-3">
+    <div className="grid gap-3 sm:grid-cols-3">{[{label:"New calls",value:selected.reduce((sum,row)=>sum+row.new_calls,0)},{label:"Interested",value:selected.reduce((sum,row)=>sum+row.interested,0)},{label:"Follow-ups",value:selected.reduce((sum,row)=>sum+row.follow_ups.length,0)}].map(metric=><div key={metric.label} className="module-metric"><div><p className="text-xs font-semibold text-muted-foreground">{metric.label}</p><p className="mt-1 text-3xl font-semibold tabular-nums">{query.isError?"—":query.isPending?"…":metric.value}</p><p className="text-xs text-muted-foreground">Selected reporting period</p></div></div>)}</div>
+    {!founder && <form onSubmit={submit} className="module-create space-y-4 rounded-xl border bg-background p-4">
       <div className="max-w-xs space-y-1">
         <Label htmlFor="sales-report-date">Report date</Label>
         <Input id="sales-report-date" type="date" required value={reportDate} onChange={(e)=>{setReportDate(e.target.value);if(e.target.value) setMonth(e.target.value.slice(0,7));setValidation("");}}/>
@@ -123,7 +124,7 @@ export function SalesActivityTracker({founder}:{founder:boolean}) {
 
     {query.isLoading && <p role="status">Loading daily sales reports…</p>}
     {query.isError && <p role="alert" className="text-sm text-destructive">Could not load daily reports. Check the new SQL migration.</p>}
-    <div className="overflow-x-auto rounded-lg border"><table className="w-full min-w-[950px] border-collapse text-left text-sm">
+    <div className="module-table overflow-x-auto rounded-xl border"><table className="w-full min-w-[950px] border-collapse text-left text-sm">
       <thead className="bg-secondary/60"><tr>{["Date","Posted by","New Calls","Follow Ups","Interested","Not Interested","No Response","Details Shared","Follow-up details"].map((name)=><th key={name} className="border-b p-3 font-semibold">{name}</th>)}</tr></thead>
       <tbody>{selected.map((row)=><tr key={row.id} className="even:bg-secondary/20">
         <td className="border-b p-3 whitespace-nowrap">{row.report_date}</td><td className="border-b p-3">{row.posted_by}</td>

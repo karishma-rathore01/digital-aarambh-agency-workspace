@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { addMonths, endOfMonth, format, startOfMonth } from "date-fns";
-import { ChevronLeft, ChevronRight, Plus, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Sparkles, Search, LayoutGrid, List, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,7 +48,9 @@ import { OfficeAttendance } from "./office-attendance";
 import { AttendanceTimeEditor } from "./attendance-time-editor";
 import { DeleteRecordButton } from "./delete-record-button";
 import { DepartmentSalesReport, MyDailyPlanHistory } from "./daily-work-and-leave";
-import { getRouteApi } from "@tanstack/react-router";
+import { ModuleOverview } from "./module-overview";
+import { TaskDirectory } from "./task-directory";
+import { getRouteApi, Link } from "@tanstack/react-router";
 
 const accountRoute = getRouteApi("/_authenticated");
 
@@ -89,7 +91,10 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const permitted = role === "founder" || (role === "member" && isShared(module));
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [open, setOpen] = useState(false);
+  const [defaultAssignee,setDefaultAssignee]=useState("");
   const [clientSearch, setClientSearch] = useState("");
+  const [layout, setLayout] = useState<"grid"|"list">("grid");
+  const [filter, setFilter] = useState("");
   const [bulkMember, setBulkMember] = useState("");
   const [bulkClients, setBulkClients] = useState<string[]>([]);
   const [showFestivals, setShowFestivals] = useState(true);
@@ -163,14 +168,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const meta = moduleMeta[module];
   const data = query.data;
   const needle = clientSearch.trim().toLowerCase();
-  const visibleItems =
-    needle
-      ? (data?.items ?? []).filter((item) =>
-          [item.title, item.detail, item.status, item.date, item.posted_at].some((value) =>
-            value?.toLowerCase().includes(needle),
-          ),
-        )
-      : (data?.items ?? []);
+  const visibleItems = (data?.items ?? []).filter(item => (!filter || item.status===filter) && (!needle || [item.title,item.detail,item.status,item.date,item.posted_at].some(value=>value?.toLowerCase().includes(needle))));
   const canCreate = data && (data.role === "founder" || memberCanCreate(module));
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -229,9 +227,10 @@ export function WorkspaceModule({ module }: { module: Module }) {
     const assignee = data.people.find((p) => p.id === item.assignee_id)?.name;
     const assignees = item.assignee_ids?.map((id) => data.people.find((p) => p.id === id)?.name).filter(Boolean).join(", ");
     return (
-      <article key={item.id} className="min-w-0 rounded-xl border bg-card p-4">
+      <article key={item.id} className="module-record min-w-0">
         <div className="flex min-w-0 items-center justify-between gap-2">
-          <h3 className="min-w-0 break-words font-semibold">
+          {module !== "calendar" && <span className="workspace-icon shrink-0"><meta.icon className="size-4"/></span>}
+          <h3 className="min-w-0 flex-1 break-words font-semibold">
             {module === "attendance" ? assignee || "My attendance" : item.title}
           </h3>
           {module === "attendance" && isFounder && (
@@ -329,47 +328,29 @@ export function WorkspaceModule({ module }: { module: Module }) {
     );
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-4 px-3 py-5 sm:space-y-6 sm:px-5 md:py-8 xl:px-8">
-      <header className="flex flex-wrap items-end justify-between gap-4 rounded-xl border bg-card p-4 shadow-card sm:p-6 xl:p-7">
-        <div>
-          <p className="eyebrow text-primary">
-            {role === "founder"
-              ? "Founder workspace"
-              : module === "clients"
-                ? "Agency directory"
-                : "My workspace"}
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold sm:text-4xl">{meta.label}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">{meta.description}</p>
+    <div className="module-page mx-auto w-full max-w-[1440px] space-y-5 px-4 py-5 sm:px-6 xl:px-8 xl:py-7">
+      <header className="module-hero">
+        <div className="relative z-10 min-w-0">
+          <p className="flex items-center gap-1 text-xs font-medium text-muted-foreground"><Link to="/" className="hover:text-primary">Workspace</Link><ChevronRight className="size-3"/>{meta.label}</p>
+          <div className="mt-4 flex items-center gap-3"><span className="module-hero-icon"><meta.icon className="size-6"/></span><div><p className="eyebrow text-primary">{role==="founder"?"Agency operations":"My workspace"}</p><h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-4xl">{meta.label}</h1></div></div>
+          <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground">{meta.description}</p>
         </div>
-        {canCreate && (
-          <Button
-            onClick={() => {
-              add.reset();
-              setValidation("");
-              setPlannedFestival(null);
-              setOpen(!open);
-            }}
-            className="min-h-11 w-full sm:w-auto"
-            aria-expanded={open}
-          >
-            <Plus className="size-4" />
-            {open ? "Close form" : actions[module]}
-          </Button>
-        )}
+        {canCreate && <Button className="relative z-10 min-h-11 w-full sm:w-auto" aria-expanded={open} onClick={()=>{add.reset();setValidation("");setPlannedFestival(null);setDefaultAssignee("");setOpen(!open);}}><Plus className="size-4"/>{open?"Close form":actions[module]}</Button>}
       </header>
+      <ModuleOverview module={module} data={data} fetching={query.isFetching} error={query.isError} onRefresh={()=>void query.refetch()} month={monthKey}/>
       {data && canCreate && open && (
         <form
+          id="module-create-form"
           onSubmit={submit}
-          className="space-y-4 rounded-2xl border bg-card p-4 shadow-card sm:p-5"
+          className="workspace-panel module-create space-y-5"
         >
-          <h2 className="text-xl font-semibold">{actions[module]}</h2>
+          <div className="border-b pb-3"><p className="eyebrow text-primary">New record</p><h2 className="mt-1 text-xl font-semibold">{actions[module]}</h2><p className="mt-1 text-xs text-muted-foreground">Enter the information below and save to your workspace.</p></div>
           {plannedFestival && (
             <p className="text-sm text-muted-foreground">
               Planning for {plannedFestival.name}. Pick a client and adjust the post date if needed.
             </p>
           )}
-          <Fields module={module} data={data} festival={plannedFestival} />
+          <Fields key={defaultAssignee} module={module} data={data} festival={plannedFestival} defaultAssignee={defaultAssignee} />
           {(validation || add.isError) && (
             <p role="alert" className="text-sm text-destructive">
               {validation || message(add.error)}
@@ -388,7 +369,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
           {message(assignment.error)}
         </p>
       )}
-      {module === "tasks" && role === "member" && <MyDailyPlanHistory />}
+
       {module === "attendance" && role === "member" && <OfficeAttendance memberId={user.id} />}
       {change.isError && (
         <p role="alert" className="text-sm text-destructive">
@@ -574,11 +555,11 @@ export function WorkspaceModule({ module }: { module: Module }) {
       {data && module === "pipeline" && <DepartmentSalesReport founder={data.role === "founder"} />}
       {data && module === "pipeline" && (
         <section className="space-y-3 rounded-xl border bg-card p-4">
-          <h2 className="text-lg font-semibold">Priority Clients</h2>
-          <p className="text-sm text-muted-foreground">Your priority client list and previous entries. No pipeline stage columns.</p>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {data.items.map(renderItem)}
-            {!data.items.length && <p className="text-sm text-muted-foreground">No priority clients yet.</p>}
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Priority clients</h2><span className="rounded-md bg-muted px-2 py-1 text-xs">{visibleItems.length} records</span></div>
+          <p className="text-sm text-muted-foreground">Track important prospects, owners and follow-up dates.</p>
+          <div className="module-toolbar"><div className="relative flex-1"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"/><Input aria-label="Search priority clients" className="pl-9" value={clientSearch} onChange={e=>setClientSearch(e.target.value)} placeholder="Find a prospect or follow-up date…"/></div></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {visibleItems.map(renderItem)}
+            {!visibleItems.length && <p className="module-empty text-sm text-muted-foreground">No matching priority clients.</p>}
           </div>
         </section>
       )}
@@ -592,8 +573,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
         />
       )}
       {data && module === "clients" && data.role === "founder" && data.items.length > 0 && (
-        <section className="space-y-3 rounded-xl border bg-card p-4">
-          <h2 className="text-lg font-semibold">Assign multiple clients to one member</h2>
+        <details className="workspace-panel space-y-3"><summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-semibold">Bulk client assignment <ChevronDown className="size-4 text-muted-foreground"/></summary><p className="text-xs text-muted-foreground">Select a team member and assign several client accounts together.</p>
           <div className="flex flex-wrap items-end gap-3">
             <div className="min-w-56 space-y-1">
               <Label htmlFor="bulk-assign-member">Team member</Label>
@@ -620,73 +600,26 @@ export function WorkspaceModule({ module }: { module: Module }) {
           </div>
           {bulkAssignment.isError && <p role="alert" className="text-sm text-destructive">{message(bulkAssignment.error)}</p>}
           {bulkAssignment.isSuccess && <p role="status" className="text-sm text-muted-foreground">Client assignments saved.</p>}
+        </details>
+      )}
+      {data && ["clients","shoots","team"].includes(module) && (
+        <section className="workspace-panel space-y-3">
+          <div className="flex items-center justify-between gap-2"><div><p className="eyebrow text-primary">Directory</p><h2 className="mt-1 text-xl font-semibold">{module==="clients"?"Client portfolio":module==="shoots"?"Production schedule":"Access directory"}</h2></div><span className="text-xs text-muted-foreground">{visibleItems.length} of {data.items.length} records</span></div>
+          <div className="module-toolbar"><div className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"/><Input aria-label={`Search ${meta.label}`} className="pl-9" type="search" value={clientSearch} onChange={e=>setClientSearch(e.target.value)} placeholder="Search name, date or information…"/></div>
+            {module!=="team"&&<select className="min-h-10 rounded-md border bg-background px-3 text-sm" value={filter} onChange={e=>setFilter(e.target.value)} aria-label="Filter records"><option value="">All statuses</option>{choices[module].map(value=><option key={value} value={value}>{label(value)}</option>)}</select>}
+            <div className="flex gap-1 rounded-lg border bg-background p-1"><Button variant={layout==="grid"?"secondary":"ghost"} size="icon" aria-label="Grid view" aria-pressed={layout==="grid"} onClick={()=>setLayout("grid")}><LayoutGrid className="size-4"/></Button><Button variant={layout==="list"?"secondary":"ghost"} size="icon" aria-label="List view" aria-pressed={layout==="list"} onClick={()=>setLayout("list")}><List className="size-4"/></Button></div>
+          </div>
         </section>
       )}
-      {data && ["clients", "tasks", "shoots", "team"].includes(module) && data.items.length > 0 && (
-        <div className="space-y-2 rounded-xl border bg-card p-4 sm:max-w-lg">
-          <Label htmlFor="client-directory-search">Search {meta.label.toLowerCase()}</Label>
-          <Input
-            id="client-directory-search"
-            type="search"
-            className="min-h-11"
-            placeholder="Search records by name, date or status"
-            value={clientSearch}
-            onChange={(event) => setClientSearch(event.target.value)}
-          />
-          <p className="text-xs text-muted-foreground" role="status">
-            {visibleItems.length} of {data.items.length} records
-          </p>
-        </div>
-      )}
-      {data && module === "tasks" && (() => {
-        // Founder: full team directory; members: only their own assignments.
-        // Multi-assignee tasks appear under each assigned employee without duplicating records.
-        const people = data.role === "founder"
-          ? data.people
-          : [{ id: user.id, name: data.people.find((person) => person.id === user.id)?.name ?? "My tasks" }];
-        const belongsTo = (item: Item, id: string) =>
-          item.assignee_ids?.includes(id) || (!item.assignee_ids?.length && item.assignee_id === id);
-        const grouped = people.map((person) => ({
-          ...person,
-          tasks: visibleItems.filter((item) => belongsTo(item, person.id)),
-        }));
-        const unassigned = data.role === "founder"
-          ? visibleItems.filter((item) => !item.assignee_ids?.length && !item.assignee_id)
-          : [];
-        return (
-          <section className="space-y-3 rounded-xl border bg-card p-4">
-            <h2 className="text-lg font-semibold">Tasks by team member</h2>
-            <p className="text-sm text-muted-foreground">Open a name to view assigned tasks and when each task was posted.</p>
-            {grouped.map((person) => (
-              <details key={person.id} className="group rounded-xl border bg-background">
-                <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-3 px-4 py-3 font-medium [&::-webkit-details-marker]:hidden">
-                  <span className="min-w-0 break-words">{person.name}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{person.tasks.length} task{person.tasks.length === 1 ? "" : "s"} <span aria-hidden="true">⌄</span></span>
-                </summary>
-                <div className="grid gap-3 border-t p-3 sm:grid-cols-2 2xl:grid-cols-3">
-                  {person.tasks.length ? person.tasks.map(renderItem) : <p className="text-sm text-muted-foreground">No tasks assigned yet.</p>}
-                </div>
-              </details>
-            ))}
-            {unassigned.length > 0 && (
-              <details className="rounded-xl border bg-background">
-                <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-3 px-4 py-3 font-medium [&::-webkit-details-marker]:hidden">
-                  <span>Unassigned</span><span className="text-xs text-muted-foreground">{unassigned.length} tasks ⌄</span>
-                </summary>
-                <div className="grid gap-3 border-t p-3 sm:grid-cols-2 2xl:grid-cols-3">{unassigned.map(renderItem)}</div>
-              </details>
-            )}
-            {!grouped.length && !unassigned.length && <p className="text-sm text-muted-foreground">No team members or tasks available yet.</p>}
-          </section>
-        );
-      })()}
+      {data && module==="tasks" && <TaskDirectory data={data} userId={user.id} onAssign={id=>{setDefaultAssignee(id);setValidation("");add.reset();setOpen(true);requestAnimationFrame(()=>document.getElementById("module-create-form")?.scrollIntoView({block:"start"}));}}/>}
+      {module==="tasks" && role==="member" && <MyDailyPlanHistory/>}
       {data &&
         module !== "tasks" &&
         module !== "calendar" &&
         module !== "pipeline" &&
         module !== "attendance" &&
         (visibleItems.length ? (
-          <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+          <div className={layout==="grid"?"grid gap-3 sm:grid-cols-2 2xl:grid-cols-3":"grid gap-2"}>
             {visibleItems.map(renderItem)}
           </div>
         ) : (
@@ -708,10 +641,12 @@ function Fields({
   module,
   data,
   festival,
+  defaultAssignee,
 }: {
   module: Module;
   data: WorkspaceView;
   festival: Festival | null;
+  defaultAssignee: string;
 }) {
   const field = (
     name: string,
@@ -858,11 +793,12 @@ function Fields({
               defaultValue={festival?.name} placeholder={"Graphic: Festival poster\nReel: Product walkthrough\nStory: Behind the scenes"}/>
             <p className="text-xs text-muted-foreground">Maximum 30 items. Use "Graphic: title", "Reel: title" or "Story: title" for different types in one batch. Unprefixed lines use the type selected below.</p>
           </div>}
+          {module==="tasks" && <div className="space-y-2 sm:col-span-2"><Label htmlFor="task-details">Task details / work brief (optional)</Label><textarea id="task-details" name="details" rows={5} maxLength={4000} className={`${chooseClass} min-h-32 resize-y p-3`} placeholder="Add instructions, reference links, deliverables and requirements…"/><p className="text-xs text-muted-foreground">This brief applies to each task in this batch. You can edit details separately after saving.</p></div>}
           {module === "tasks" ? (
             <div className="space-y-2 sm:col-span-2">
               <Label>Clients (select multiple)</Label>
               <p className="text-xs text-muted-foreground">
-                Select one or more clients. Each task line will create a separate task for each selected client, with its own status. Leave all unchecked for a general task.
+                Select one or more clients. Each task line creates a separate assignment for each selected client. Leave all unchecked for a general task.
               </p>
               <div className="grid max-h-48 gap-2 overflow-y-auto rounded-md border p-2 sm:grid-cols-2">
                 {data.clients.length ? data.clients.map((client) => (
@@ -879,7 +815,7 @@ function Fields({
               <Label>Assign tasks to (select multiple)</Label>
               <div className="grid gap-2 sm:grid-cols-2">
                 {data.people.map((person) => <label key={person.id} className="flex items-center gap-2 rounded-md border p-2 text-sm">
-                  <input type="checkbox" name="assignee_ids" value={person.id} className="accent-primary" />{person.name}
+                  <input type="checkbox" name="assignee_ids" value={person.id} defaultChecked={defaultAssignee===person.id} className="accent-primary" />{person.name}
                 </label>)}
               </div>
             </div>
@@ -1004,7 +940,7 @@ function Month({
             <section
               key={day.date}
               aria-label={day.label}
-              className="min-h-24 min-w-0 space-y-2 bg-background p-2"
+              className="module-calendar-day min-h-28 min-w-0 space-y-2 bg-background p-2"
             >
               <span
                 className={`inline-grid size-6 place-items-center rounded-full text-xs ${day.date === today ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}

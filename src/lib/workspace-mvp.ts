@@ -136,6 +136,7 @@ export const createSchema = z.discriminatedUnion("module", [
   z.object({
     module: z.literal("tasks"),
     titles: z.array(title).min(1).max(30),
+    details: z.string().trim().max(4000).optional(),
     client_id: id.optional(), // Backward compatibility for existing callers.
     client_ids: z.array(id).max(50).optional(),
     assignee_ids: z.array(id).max(50).optional(),
@@ -169,6 +170,7 @@ export const listSchema = z.object({
     .regex(/^20\d{2}-(0[1-9]|1[0-2])$/)
     .optional(),
 });
+export const taskDetailsSchema = z.object({ id, details: z.string().trim().max(4000) });
 export const assignmentSchema = z.object({
   module: z.enum(["clients", "pipeline"]),
   id,

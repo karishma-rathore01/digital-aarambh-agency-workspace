@@ -28,7 +28,7 @@ export const moduleMeta = {
   },
   tasks: {
     label: "Tasks",
-    description: "Assign work, set a due date and track progress.",
+    description: "Assign work with detailed briefs, team ownership and posting dates.",
     icon: ClipboardList,
   },
   calendar: {

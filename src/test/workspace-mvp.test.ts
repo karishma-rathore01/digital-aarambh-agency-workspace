@@ -19,6 +19,7 @@ import {
   missingAttendanceClockOut,
   effectiveAttendanceStatus,
   attendanceSummaryDateSchema,
+  taskDetailsSchema,
 } from "@/lib/workspace-mvp";
 
 const api = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), pin: vi.fn(), pinStatus: vi.fn() }));
@@ -42,6 +43,7 @@ import {
   officeClock,
   officeNetworkSetup,
   saveClientNotes,
+  saveTaskDetails,
   listUrgentNotices,
   publishUrgentNotice,
   updateItem,
@@ -275,6 +277,33 @@ describe("workspace server authorization", () => {
     expect(await listItems(ctx("member"), "tasks")).toMatchObject({ role: "member", items: [] });
     expect(taskAssignments.eq).toHaveBeenCalledWith("member_id", "my-account");
     expect(api.pin).not.toHaveBeenCalled();
+  });
+
+  it("validates a separate task brief without changing the title limit", () => {
+    const id = "9b922878-f8bf-4d80-80c9-dc40d2038bde";
+    expect(createSchema.safeParse({module:"tasks",titles:["Edit reel"],details:"Use approved footage.\nExport 4:5."}).success).toBe(true);
+    expect(createSchema.safeParse({module:"tasks",titles:["Edit reel"],details:"x".repeat(4001)}).success).toBe(false);
+    expect(taskDetailsSchema.parse({id,details:"  Work brief  "}).details).toBe("Work brief");
+  });
+  it("saves only task details, keeping historical status and other task fields", async () => {
+    const q={update:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),select:vi.fn().mockReturnThis(),maybeSingle:vi.fn().mockResolvedValue({data:{id:"task-1"},error:null})};
+    api.from.mockReturnValue(q);
+    await saveTaskDetails(ctx("founder"),"task-1","Client instructions");
+    expect(api.pin).toHaveBeenCalled();
+    expect(api.from).toHaveBeenCalledWith("workspace_tasks");
+    expect(q.update).toHaveBeenCalledWith({details:"Client instructions"});
+    expect(q.eq).toHaveBeenCalledWith("id","task-1");
+  });
+  it("does not allow a member or locked founder to edit task instructions", async () => {
+    await expect(saveTaskDetails(ctx("member"),"task-1","Changed")).rejects.toThrow("don't have access");
+    api.pin.mockRejectedValueOnce(new Error("PIN required"));
+    await expect(saveTaskDetails(ctx("founder"),"task-1","Changed")).rejects.toThrow("PIN required");
+    expect(api.from).not.toHaveBeenCalled();
+  });
+  it("gives a clear setup error when task-details storage is absent", async () => {
+    const q={update:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),select:vi.fn().mockReturnThis(),maybeSingle:vi.fn().mockResolvedValue({data:null,error:{code:"PGRST204"}})};
+    api.from.mockReturnValue(q);
+    await expect(saveTaskDetails(ctx("founder"),"task-1","Instructions")).rejects.toThrow("Task details storage is not enabled");
   });
 
   it("blocks task updates by members who are not assigned", async () => {

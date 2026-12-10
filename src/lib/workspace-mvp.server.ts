@@ -301,7 +301,7 @@ export async function listItems(
   }
   const isTask = module === "tasks";
   const columns = isTask
-    ? "id,title,client_id,assignee_id,due_on,status,created_at"
+    ? "*"
     : "id,title,client_id,assignee_id,scheduled_on,channel,channels,content_kind,status,is_graphic";
   let query = db().from(tables[module]).select(columns);
   if (role === "member") {
@@ -327,6 +327,7 @@ export async function listItems(
     client_id: string | null;
     assignee_id: string | null;
     due_on?: string | null;
+    details?: string | null;
     created_at?: string | null;
     scheduled_on?: string;
     channel?: string;
@@ -339,7 +340,7 @@ export async function listItems(
     ...(isTask ? { assignee_ids: taskAssignments.get(row.id) ?? [] } : {}),
     id: row.id,
     title: row.title,
-    detail: !isTask ? `${row.content_kind ?? "graphic"} · ${(row.channels ?? (row.channel ? [row.channel] : [])).join(", ")}` : null,
+    detail: !isTask ? `${row.content_kind ?? "graphic"} · ${(row.channels ?? (row.channel ? [row.channel] : [])).join(", ")}` : row.details ?? null,
     channels: row.channels ?? (row.channel ? [row.channel] : []),
     content_kind: row.content_kind ?? "graphic",
     is_graphic: row.is_graphic ?? false,
@@ -434,7 +435,10 @@ export async function createItem(ctx: PinContext, input: CreateItem) {
         const { data: task, error } = await db().from("workspace_tasks").insert({
           title, client_id: clientId,
           assignee_id: people[0] ?? null, due_on: input.due_on ?? null,
+          ...(input.details ? { details: input.details } : {}),
         }).select("id").single();
+        if (error && input.details && (error.code === "PGRST204" || error.code === "42703"))
+          throw new Error("Task details storage is not enabled yet. Apply the additive Lovable setup in the upgrade guide.");
         if (error || !task) failed("create task");
         if (people.length) await writeAssignees("workspace_task_assignees", "task_id", task.id, people);
       }
@@ -875,6 +879,15 @@ export async function reviewPrivateSubmission(ctx: PinContext, id: string) {
     .eq("id", id)
     .is("reviewed_at", null);
   if (error) failed("review private submission");
+}
+
+// Founder can update instructions without touching task title, dates, assignments or historical status.
+export async function saveTaskDetails(ctx: PinContext, id: string, details: string) {
+  await roleFor(ctx, "team");
+  const { data, error } = await db().from("workspace_tasks").update({details}).eq("id", id).select("id").maybeSingle();
+  if (error?.code === "PGRST204" || error?.code === "42703") throw new Error("Task details storage is not enabled yet. Apply the additive Lovable setup in the upgrade guide.");
+  if (error) failed("save task details");
+  if (!data) throw new Error("This task no longer exists.");
 }
 
 export async function updateItem(ctx: PinContext, input: UpdateItem) {

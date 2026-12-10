@@ -51,9 +51,9 @@ export function ClientDetails({
           Details &amp; notes
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-xl">
-        <DialogHeader>
-          <DialogTitle className="break-words text-xl">{title}</DialogTitle>
+      <DialogContent className="max-w-3xl">
+        <DialogHeader className="rounded-xl border bg-gradient-warm p-4"><p className="eyebrow text-primary">Client workspace</p>
+          <DialogTitle className="break-words text-2xl">{title}</DialogTitle>
           <DialogDescription>
             {data
               ? [data.client.category, data.client.location, data.client.status]

@@ -212,8 +212,6 @@ function PendingList({ items }: { items: Work }) {
         >
           <span className="break-words font-medium">{item.title}</span>
           <span className="text-xs text-muted-foreground">
-            {item.status === "in_progress" ? "In progress" : "Pending"}
-            {" · "}
             {item.date ? `${item.date < today ? "Overdue" : "Due"} ${item.date}` : "No due date"}
           </span>
         </li>
@@ -245,7 +243,7 @@ export function TeamWorkDashboard() {
     );
   return (
     <section
-      className="space-y-4 rounded-2xl border bg-card p-5 shadow-card md:p-6"
+      className="workspace-panel module-analytics space-y-5"
       aria-label="Team Work Dashboard"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -253,7 +251,7 @@ export function TeamWorkDashboard() {
           <p className="eyebrow text-primary">Founder only</p>
           <h2 className="mt-2 text-2xl font-semibold">Team Work Dashboard</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Pending assignments and weekly task completions.
+            Assignment history and historical weekly task completions.
           </p>
         </div>
         <div className="flex items-center gap-2">

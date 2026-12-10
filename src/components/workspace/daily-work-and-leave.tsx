@@ -52,7 +52,7 @@ export function TaskNotificationBell() {
     {!pending.length && !query.isError && <p className="text-sm text-muted-foreground">No pending tasks.</p>}
     {pending.map(task=><div key={task.id} className="min-w-0 border-t py-3 text-sm">
       <p className="break-words font-medium">{task.title}</p>
-      <p className="break-words text-xs text-muted-foreground">{task.due_on ? `Due ${task.due_on}` : "No due date"} · {task.status.replaceAll("_"," ")}</p>
+      <p className="break-words text-xs text-muted-foreground">{task.due_on ? `Due ${task.due_on}` : "No due date"}</p>
     </div>)}
     <Link to="/ops/$module" params={{module:"tasks"}} onClick={()=>setOpen(false)} className="mt-2 block min-h-11 py-3 text-sm font-semibold text-primary">Open tasks & history</Link>
   </>;
@@ -116,7 +116,7 @@ export function MyDailyPlanHistory() {
         <ul className="ml-5 list-disc space-y-1 text-sm">{day.tasks.map((title,index)=><li className="break-words" key={index}>{title}</li>)}</ul>
       </article>)}
     </div>
-    <p className="text-xs text-muted-foreground">Tasks submitted after this upgrade also appear in the Tasks list above, with due dates and status. Older submitted plans remain visible here.</p>
+    <p className="text-xs text-muted-foreground">Tasks submitted after this upgrade also appear in the Tasks list above, with posting dates and due dates. Older submitted plans remain visible here.</p>
   </section>;
 }
 
