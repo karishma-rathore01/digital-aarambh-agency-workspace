@@ -657,7 +657,7 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
   const today = indiaAttendanceDate(now);
   if (date > today) throw new Error("Select today or an earlier date.");
   const [roles, attendance] = await Promise.all([
-    db().from("user_roles").select("user_id").in("role", ["member", "founder"]),
+    db().from("user_roles").select("user_id").eq("role", "member"),
     db().from("workspace_attendance")
       .select("id,member_id,work_date,status,clock_in_at,clock_out_at")
       .eq("work_date", date),

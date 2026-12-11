@@ -82,8 +82,7 @@ function Index() {
           {founder ? "Founder access" : "Team access"}
         </div>
       </section>
-      {role !== null && <OfficeAttendance memberId={user.id} />}
-      {founder && <OfficeNetworkSetup founderId={user.id} />}
+      {role === "member" && <OfficeAttendance memberId={user.id} />}
       <Tabs value={tab} onValueChange={setTab} className="min-w-0">
         <TabsList className="workspace-tabs">
           <TabsTrigger value="overview">
@@ -133,6 +132,7 @@ function Index() {
           </section>
         </TabsContent>
         <TabsContent value="people" className="workspace-tab-content">
+          {founder && <OfficeNetworkSetup founderId={user.id} />}
           {founder && <FounderAttendance founderId={user.id} />}
           {!founder && <MyRoleAndDepartment />}
           {!founder && <MyDailyPlanSummary />}

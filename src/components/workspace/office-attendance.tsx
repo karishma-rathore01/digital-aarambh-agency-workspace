@@ -95,18 +95,9 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
       <h2 className="flex items-center gap-2 text-xl font-semibold">
         <Wifi aria-hidden="true" className="size-5 text-primary" /> My attendance today
       </h2>
-      <p role="status" className="text-sm text-muted-foreground">
-        {query.isError
-          ? "Unable to check attendance. Retry when you have a connection."
-          : network === "verified"
-            ? "Office network verified."
-            : network === "off_network"
-              ? "Connect to Airtel_bhav_0430 to clock in or out."
-              : network === "not_configured"
-                ? "Office network attendance has not been configured yet."
-                : "Checking office network…"}
-      </p>
-           {today && (
+      {query.isError && <p role="alert" className="text-sm text-destructive">Attendance could not be checked. Reopen the dashboard or retry.</p>}
+      {network === "off_network" && !inAt && <p className="text-sm text-muted-foreground">Automatic clock in requires the registered office connection.</p>}
+      {today && (
         <p className="text-sm">
           <span className="font-semibold capitalize">{effectiveAttendanceStatus(displayRecord!, todayDate, now).replaceAll("_", " ")}</span>
           {displayRecord && missingAttendanceClockOut(displayRecord, todayDate, now) && " · Missing Clock Out"}
@@ -114,11 +105,8 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
           {today.clock_out_at && ` · Out ${attendanceTime(today.clock_out_at)}`}
         </p>
       )}
-      {!inAt && <p className="text-sm">Clock in is automatic when the registered office network is verified.</p>}
+      {!inAt && <p className="text-sm">Clock In: automatic on office Wi-Fi, when signed in.</p>}
       <div className="flex flex-wrap gap-2">
-      <Button type="button" variant="outline" disabled={query.isFetching || checkout.isPending} onClick={() => void query.refetch()}>
-        {query.isFetching ? "Checking…" : "Verify network / Clock in"}
-      </Button>
         <Button
           type="button"
           variant="outline"
