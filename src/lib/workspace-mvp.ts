@@ -14,7 +14,7 @@ export const moduleSchema = z.enum(modules);
 export type Module = z.infer<typeof moduleSchema>;
 
 // Attendance statuses are derived for display, not rewritten in storage.
-// At 10 PM IST or later, a clock-in without clock-out is displayed as leave.
+// After the attendance date ends at midnight IST, a clock-in without clock-out is displayed as leave.
 // The original record stays intact so a late clock-out or Founder correction restores attendance.
 export function indiaAttendanceDate(now = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -26,17 +26,11 @@ export function indiaAttendanceDate(now = new Date()): string {
 export function missingAttendanceClockOut(
   record: { date?: string | null; status?: string | null; clock_in_at?: string | null; clock_out_at?: string | null },
   today: string,
-  now = new Date(),
+  _now = new Date(),
 ): boolean {
   if (!record.date || !record.clock_in_at || record.clock_out_at ||
       !["present", "late", "half_day"].includes(record.status ?? "")) return false;
-  if (record.date < today) return true;
-  if (record.date > today) return false;
-  // A same-day clock-out is due at 22:00 IST, not at the device's local 10 PM.
-  const hour = Number(new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata", hour: "2-digit", hourCycle: "h23",
-  }).format(now));
-  return hour >= 22;
+  return record.date < today;
 }
 export function effectiveAttendanceStatus(
   record: { date?: string | null; status?: string | null; clock_in_at?: string | null; clock_out_at?: string | null },

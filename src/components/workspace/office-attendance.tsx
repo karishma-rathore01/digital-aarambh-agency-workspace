@@ -27,6 +27,7 @@ async function getOfficeProof(issue: (args: { data: { purpose: "status" | "enrol
     const response = await fetch(WORKER_URL, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ challenge }), cache: "no-store", credentials: "omit",
+      signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {
       return { proof: null, diagnostic: `WORKER_HTTP_${response.status} — Cloudflare proof request was rejected.` };
@@ -51,15 +52,26 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
   const query = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const { proof } = await getOfficeProof(challenge, "in");
-      return clock({ data: { action: "in", proof } });
+      let result = await getOfficeProof(challenge, "in");
+      if (!result.proof) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        result = await getOfficeProof(challenge, "in");
+      }
+      return clock({ data: { action: "in", proof: result.proof } });
     },
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
     refetchOnReconnect: "always",
-    refetchInterval: 30_000,
-    retry: false,
+    refetchInterval: (q) => q.state.data?.network === "verified" ? 30_000 : 10_000,
+    refetchIntervalInBackground: true,
+    retry: 2,
+    retryDelay: 2000,
   });
+  useEffect(() => {
+    const refresh = () => { void client.invalidateQueries({ queryKey: ["office-attendance", memberId] }); };
+    window.addEventListener("online", refresh);
+    return () => window.removeEventListener("online", refresh);
+  }, [client, memberId]);
   const checkout = useMutation({
     mutationFn: async () => {
       const { proof, diagnostic } = await getOfficeProof(challenge, "out");
@@ -95,7 +107,7 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
       <h2 className="flex items-center gap-2 text-xl font-semibold">
         <Wifi aria-hidden="true" className="size-5 text-primary" /> My attendance today
       </h2>
-      {query.isError && <p role="alert" className="text-sm text-destructive">Attendance could not be checked. Reopen the dashboard or retry.</p>}
+      {query.isError && <p role="alert" className="text-sm text-destructive">Attendance connection interrupted. Retrying automatically.</p>}
       {network === "off_network" && !inAt && <p className="text-sm text-muted-foreground">Automatic clock in requires the registered office connection.</p>}
       {today && (
         <p className="text-sm">
@@ -110,7 +122,7 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
         <Button
           type="button"
           variant="outline"
-          disabled={!inAt || !!outAt || network !== "verified" || query.isError || checkout.isPending}
+          disabled={!inAt || !!outAt || checkout.isPending}
           onClick={() => checkout.mutate()}
         >
           {checkout.isPending ? "Recording…" : "Clock out"}
@@ -155,7 +167,10 @@ export function OfficeNetworkSetup({ founderId }: { founderId: string }) {
       setProofDiagnostic(result.diagnostic);
       return setup({ data: { enroll: false, proof: result.proof } });
     },
-    retry: false,
+    refetchOnReconnect: "always",
+    refetchOnWindowFocus: "always",
+    refetchInterval: 30_000,
+    retry: 2,
   });
   const enroll = useMutation({
     mutationFn: async () => {
@@ -165,7 +180,7 @@ export function OfficeNetworkSetup({ founderId }: { founderId: string }) {
     },
     onSuccess: (data) => {
       client.setQueryData(networkKey, data);
-      void client.invalidateQueries({ queryKey: ["office-attendance", founderId] });
+      void client.invalidateQueries({ queryKey: ["office-attendance"] });
     },
   });
   return (
@@ -176,6 +191,9 @@ export function OfficeNetworkSetup({ founderId }: { founderId: string }) {
             Before registering, connect to Airtel_bhav_0430 and turn off VPN. This saves the
             network’s public IP, not its Wi-Fi name.
           </p>
+          {network.data && network.data.network !== "not_configured" && network.data.network !== "verified" && (
+            <p className="text-muted-foreground">Office network remains registered. This device is not currently verified; team attendance works independently.</p>
+          )}
           {network.data?.network === "verified" ? (
             <p role="status" className="font-semibold">
               Registered network · Verified

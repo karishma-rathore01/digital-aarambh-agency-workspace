@@ -692,7 +692,8 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
 }
 
 export async function officeClock(ctx: PinContext, action: "in" | "out", proof: string | null = null) {
-  await roleFor(ctx, "attendance", true);
+  const role = await roleFor(ctx, "attendance", true);
+  if (role !== "member") throw new Error("Team member required for attendance.");
   let candidate: string | undefined;
   if (proof) {
     try { candidate = await verifyOfficeProof(ctx, action, proof); }
