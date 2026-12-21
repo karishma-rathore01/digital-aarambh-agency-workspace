@@ -122,6 +122,14 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
         <Button
           type="button"
           variant="outline"
+          disabled={query.isFetching}
+          onClick={() => void query.refetch()}
+        >
+          {query.isFetching ? "Checking connection…" : "Refresh office connection"}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
           disabled={!inAt || !!outAt || checkout.isPending}
           onClick={() => checkout.mutate()}
         >
@@ -188,8 +196,9 @@ export function OfficeNetworkSetup({ founderId }: { founderId: string }) {
         <h2 className="text-xl font-semibold">Office network setup</h2>
         <div className="space-y-2 py-2">
           <p className="text-muted-foreground">
-            Before registering, connect to Airtel_bhav_0430 and turn off VPN. This saves the
-            network’s public IP, not its Wi-Fi name.
+            The office connection is verified using its public internet IP, not the Wi-Fi name.
+            Team members can refresh their connection from the attendance panel; only a Founder
+            can register or replace the shared office network. Turn off VPN while registering.
           </p>
           {network.data && network.data.network !== "not_configured" && network.data.network !== "verified" && (
             <p className="text-muted-foreground">Office network remains registered. This device is not currently verified; team attendance works independently.</p>
