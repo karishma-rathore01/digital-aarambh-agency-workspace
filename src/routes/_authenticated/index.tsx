@@ -132,7 +132,7 @@ function Index() {
           </section>
         </TabsContent>
         <TabsContent value="people" className="workspace-tab-content">
-          {founder && <OfficeNetworkSetup founderId={user.id} />}
+          <OfficeNetworkSetup founderId={user.id} />
           {founder && <FounderAttendance founderId={user.id} />}
           {!founder && <MyRoleAndDepartment />}
           {!founder && <MyDailyPlanSummary />}

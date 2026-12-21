@@ -616,14 +616,14 @@ async function readOfficeNetwork(): Promise<string | null> {
 type OfficePurpose = "status" | "enroll" | "in" | "out";
 
 export async function newOfficeChallenge(ctx: PinContext, purpose: OfficePurpose) {
-  const role = await roleFor(ctx, purpose === "status" || purpose === "enroll" ? "team-work" : "attendance", true);
-  if (purpose === "enroll" && role !== "founder") throw new Error("Founder required.");
+  await roleFor(ctx, purpose === "status" || purpose === "enroll" ? "team-work" : "attendance", true);
   return issueOfficeChallenge(ctx, purpose);
 }
 
 export async function officeNetworkSetup(ctx: PinContext, enroll: boolean, proof: string | null = null) {
-  const role = await roleFor(ctx, "team-work", !enroll);
-  if (role !== "founder") throw new Error("Founder required.");
+  // Members may manage the shared office connection too. Registration/replacement
+  // still requires a fresh, signed proof from the current network.
+  await roleFor(ctx, "team-work", !enroll);
   let candidate: string | undefined;
   let valid = false;
   if (proof) {

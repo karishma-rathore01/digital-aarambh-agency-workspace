@@ -122,7 +122,7 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
         <Button
           type="button"
           variant="outline"
-          disabled={query.isFetching}
+          disabled={query.isFetching || network !== "verified"}
           onClick={() => void query.refetch()}
         >
           {query.isFetching ? "Checking connection…" : "Refresh office connection"}
@@ -197,8 +197,8 @@ export function OfficeNetworkSetup({ founderId }: { founderId: string }) {
         <div className="space-y-2 py-2">
           <p className="text-muted-foreground">
             The office connection is verified using its public internet IP, not the Wi-Fi name.
-            Team members can refresh their connection from the attendance panel; only a Founder
-            can register or replace the shared office network. Turn off VPN while registering.
+            Founder and team members can register or replace the shared office network, but only
+            after fresh verification from the current office internet connection. Turn off VPN while registering.
           </p>
           {network.data && network.data.network !== "not_configured" && network.data.network !== "verified" && (
             <p className="text-muted-foreground">Office network remains registered. This device is not currently verified; team attendance works independently.</p>
