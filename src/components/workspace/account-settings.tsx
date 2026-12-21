@@ -83,7 +83,7 @@ export function AccountSettings({ open, onOpenChange }: { open: boolean; onOpenC
     e.preventDefault();
     setPasswordError(null);
     if (!validAccountPassword(newPassword)) {
-      setPasswordError("Use at least 12 characters for your new password.");
+      setPasswordError("Use at least 6 characters for your new password.");
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -149,7 +149,7 @@ export function AccountSettings({ open, onOpenChange }: { open: boolean; onOpenC
             <div className="border-t pt-5">
               <form onSubmit={changePassword} className="space-y-3">
                 <h3 className="font-semibold">Change password</h3>
-                <p className="text-xs text-muted-foreground">At least 12 characters. After changing your password, you'll sign in again. Founder PIN stays unchanged.</p>
+                <p className="text-xs text-muted-foreground">At least 6 characters. After changing your password, you'll sign in again. Founder PIN stays unchanged.</p>
                 <div className="space-y-1.5">
                   <Label htmlFor="account-new-password">New password</Label>
                   <Input id="account-new-password" type="password" autoComplete="new-password" minLength={accountPasswordMinimum} required value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />

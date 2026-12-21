@@ -40,7 +40,7 @@ function ResetPassword() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!validAccountPassword(password)) return setError("Use at least 12 characters.");
+    if (!validAccountPassword(password)) return setError("Use at least 6 characters.");
     if (password !== confirm) return setError("The passwords don't match.");
     setBusy(true);
     const { error } = await supabase.auth.updateUser({ password });

@@ -8,8 +8,8 @@ describe("account settings validation", () => {
     expect(validAccountName("Aarambh Member")).toBe(true);
     expect(validAccountName("A".repeat(81))).toBe(false);
   });
-  it("requires strong minimum length for a new password", () => {
-    expect(validAccountPassword("shortpass")).toBe(false);
-    expect(validAccountPassword("a sufficiently long passphrase")).toBe(true);
+  it("accepts passwords with at least six characters", () => {
+    expect(validAccountPassword("12345")).toBe(false);
+    expect(validAccountPassword("123456")).toBe(true);
   });
 });
