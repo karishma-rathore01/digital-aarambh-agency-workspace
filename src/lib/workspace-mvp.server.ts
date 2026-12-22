@@ -616,14 +616,14 @@ async function readOfficeNetwork(): Promise<string | null> {
 type OfficePurpose = "status" | "enroll" | "in" | "out";
 
 export async function newOfficeChallenge(ctx: PinContext, purpose: OfficePurpose) {
-  await roleFor(ctx, purpose === "status" || purpose === "enroll" ? "team-work" : "attendance", true);
+  await roleFor(ctx, purpose === "status" || purpose === "enroll" ? "overview" : "attendance", true);
   return issueOfficeChallenge(ctx, purpose);
 }
 
 export async function officeNetworkSetup(ctx: PinContext, enroll: boolean, proof: string | null = null) {
   // Members may manage the shared office connection too. Registration/replacement
   // still requires a fresh, signed proof from the current network.
-  await roleFor(ctx, "team-work", !enroll);
+  await roleFor(ctx, "overview", !enroll);
   let candidate: string | undefined;
   let valid = false;
   if (proof) {
@@ -657,7 +657,7 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
   const today = indiaAttendanceDate(now);
   if (date > today) throw new Error("Select today or an earlier date.");
   const [roles, attendance] = await Promise.all([
-    db().from("user_roles").select("user_id").eq("role", "member"),
+    db().from("user_roles").select("user_id").in("role", ["member", "founder"]),
     db().from("workspace_attendance")
       .select("id,member_id,work_date,status,clock_in_at,clock_out_at")
       .eq("work_date", date),
@@ -693,8 +693,9 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
 
 export async function officeClock(ctx: PinContext, action: "in" | "out", proof: string | null = null) {
   const role = await roleFor(ctx, "attendance", true);
-  if (role !== "member") throw new Error("Team member required for attendance.");
-  let candidate: string | undefined;
+if (role !== "member" && role !== "founder") {
+  throw new Error("Active workspace member or founder required for attendance.");
+}  let candidate: string | undefined;
   if (proof) {
     try { candidate = await verifyOfficeProof(ctx, action, proof); }
     catch { /* Fail closed for attendance write. */ }

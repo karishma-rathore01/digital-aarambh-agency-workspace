@@ -196,36 +196,45 @@ export function OfficeNetworkSetup({ founderId }: { founderId: string }) {
         <h2 className="text-xl font-semibold">Office network setup</h2>
         <div className="space-y-2 py-2">
           <p className="text-muted-foreground">
-            The office connection is verified using its public internet IP, not the Wi-Fi name.
-            Founder and team members can register or replace the shared office network, but only
-            after fresh verification from the current office internet connection. Turn off VPN while registering.
+            Before registering or replacing, connect to Airtel_bhav_0430 and turn off VPN.
+            This saves the shared network's public IP, not its Wi-Fi name. Founder and team
+            members can replace it only after fresh Cloudflare verification from the current
+            office internet connection.
           </p>
           {network.data && network.data.network !== "not_configured" && network.data.network !== "verified" && (
             <p className="text-muted-foreground">Office network remains registered. This device is not currently verified; team attendance works independently.</p>
           )}
-          {network.data?.network === "verified" ? (
+          {network.data?.network === "verified" && (
             <p role="status" className="font-semibold">
-              Registered network · Verified
+              Registered network ? Verified
             </p>
-          ) : (
-            <>
-              {network.data?.canEnroll === false && (
-                <p className="text-muted-foreground">
-                  This request could not be verified for attendance. See the diagnostic below.
-                </p>
-              )}
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!network.data?.canEnroll || network.isFetching || enroll.isPending}
-                onClick={() => { if (window.confirm("Register this connection as the office network? Confirm you are on office Wi-Fi.")) enroll.mutate(); }}
-              >
-                {network.data?.network === "off_network"
-                  ? "Replace registered office network"
-                  : "Register current network"}
-              </Button>
-            </>
           )}
+          {network.data?.canEnroll === false && network.data?.network !== "verified" && (
+            <p className="text-muted-foreground">
+              This request could not be verified for attendance. See the diagnostic below.
+            </p>
+          )}
+          {network.data?.canEnroll && (
+            <Button
+  size="sm"
+  variant="outline"
+  disabled={network.isFetching || enroll.isPending}
+  onClick={() => {
+    const replacing = network.data?.network !== "not_configured";
+    const message = replacing
+      ? "Replace the shared office network? Connect to office Wi-Fi and turn off VPN first."
+      : "Register this connection as the shared office network? Connect to office Wi-Fi and turn off VPN first.";
+
+    if (window.confirm(message)) {
+      enroll.mutate();
+    }
+  }}
+>
+  {network.data?.network === "not_configured"
+    ? "Register current network"
+    : "Replace Registered Network"}
+</Button>
+                      )}
           <div className="space-y-2 rounded-md bg-secondary/60 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-medium">Network diagnostics</h3>

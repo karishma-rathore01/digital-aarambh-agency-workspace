@@ -346,7 +346,9 @@ describe("team operations permissions", () => {
     await expect(listItems(ctx("member"), "attendance", undefined, true)).rejects.toThrow(
       "don't have access",
     );
-    await expect(officeNetworkSetup(ctx("member"), true)).rejects.toThrow("don't have access");
+    await expect(officeNetworkSetup(ctx("member"), true)).rejects.toThrow(
+      "Office network could not be verified",
+    );
     await expect(saveClientNotes(ctx("member"), "other", "not allowed")).rejects.toThrow(
       "don't have access",
     );
