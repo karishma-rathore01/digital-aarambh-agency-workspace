@@ -82,11 +82,10 @@ function Index() {
           {founder ? "Founder access" : "Team access"}
         </div>
       </section>
-{(role === "member" || founder) && (
+{role === "member" && (
   <OfficeAttendance memberId={user.id} />
 )}
-      <Tabs value={tab} onValueChange={setTab} className="min-w-0">
-        <TabsList className="workspace-tabs">
+      <Tabs value={tab} onValueChange={setTab} className="min-w-0">        <TabsList className="workspace-tabs">
           <TabsTrigger value="overview">
             <LayoutGrid className="size-4" /> Overview
           </TabsTrigger>
