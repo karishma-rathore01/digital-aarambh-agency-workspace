@@ -657,7 +657,7 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
   const today = indiaAttendanceDate(now);
   if (date > today) throw new Error("Select today or an earlier date.");
   const [roles, attendance] = await Promise.all([
-    db().from("user_roles").select("user_id").in("role", ["member", "founder"]),
+    db().from("user_roles").select("user_id").in("role", ["member"]),
     db().from("workspace_attendance")
       .select("id,member_id,work_date,status,clock_in_at,clock_out_at")
       .eq("work_date", date),
@@ -690,31 +690,65 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
     };
   }).sort((a, b) => a.name.localeCompare(b.name)) };
 }
-
-export async function officeClock(ctx: PinContext, action: "in" | "out", proof: string | null = null) {
+export async function officeClock(
+  ctx: PinContext,
+  action: "in" | "out",
+  proof: string | null = null
+) {
   const role = await roleFor(ctx, "attendance", true);
-if (role !== "member" && role !== "founder") {
-  throw new Error("Active workspace member or founder required for attendance.");
-}  let candidate: string | undefined;
-  if (proof) {
-    try { candidate = await verifyOfficeProof(ctx, action, proof); }
-    catch { /* Fail closed for attendance write. */ }
-  }
-  const registered = await readOfficeNetwork();
-  const network = !registered ? "not_configured"
-    : candidate && officeNetworkFingerprint(registered) === candidate ? "verified" : "off_network";
-  const table = db().from("workspace_attendance");
-  const result = network === "verified"
-    ? await db().rpc("workspace_office_clock", { p_member: ctx.userId, p_action: action }).maybeSingle()
-    : await table.select("status,clock_in_at,clock_out_at")
-        .eq("member_id", ctx.userId).eq("work_date", indiaDay.format(new Date())).maybeSingle();
-  if (result.error) failed("load office attendance");
-  const today = result.data as { status: string; clock_in_at: string | null; clock_out_at: string | null } | null;
-  return { network, today: today && {
-    status: today.status, clock_in_at: today.clock_in_at, clock_out_at: today.clock_out_at,
-  } };
-}
 
+  if (role !== "member") {
+    throw new Error("Only active team members can clock attendance.");
+  }
+
+  let candidate: string | undefined;
+
+  if (proof) {
+    try {
+      candidate = await verifyOfficeProof(ctx, action, proof);
+    } catch {
+      // Fail closed.
+    }
+  }
+
+  const registered = await readOfficeNetwork();
+
+  const network = !registered
+    ? "not_configured"
+    : candidate && officeNetworkFingerprint(registered) === candidate
+      ? "verified"
+      : "off_network";
+
+  const table = db().from("workspace_attendance");
+
+  const result = network === "verified"
+    ? await db().rpc("workspace_office_clock", {
+        p_member: ctx.userId,
+        p_action: action,
+      }).maybeSingle()
+    : await table
+        .select("status,clock_in_at,clock_out_at")
+        .eq("member_id", ctx.userId)
+        .eq("work_date", indiaDay.format(new Date()))
+        .maybeSingle();
+
+  if (result.error) failed("load office attendance");
+
+  const today = result.data as {
+    status: string;
+    clock_in_at: string | null;
+    clock_out_at: string | null;
+  } | null;
+
+  return {
+    network,
+    today: today && {
+      status: today.status,
+      clock_in_at: today.clock_in_at,
+      clock_out_at: today.clock_out_at,
+   },
+ };
+}
 export async function correctAttendanceTimes(ctx: PinContext, input: AttendanceTimeEdit) {
   await roleFor(ctx, "team");
   const attendance = db().from("workspace_attendance");
