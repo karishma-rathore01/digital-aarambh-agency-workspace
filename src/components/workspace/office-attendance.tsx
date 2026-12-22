@@ -24,10 +24,6 @@ const shortTime = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",
 });
 const text = (error: unknown) => (error instanceof Error ? error.message : "Please try again.");
-function worked(from: string, to: Date) {
-  const minutes = Math.max(0, Math.floor((to.getTime() - Date.parse(from)) / 60_000));
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
-}
 
 /** Clocking belongs to team members. A Founder never sees it and never sends a clock request. */
 export function OfficeAttendance({ memberId }: { memberId: string }) {
@@ -138,10 +134,6 @@ function MemberClock({ memberId }: { memberId: string }) {
         <div>
           <dt>Clock out</dt>
           <dd>{outAt ? shortTime.format(new Date(outAt)) : "–"}</dd>
-        </div>
-        <div>
-          <dt>Time at work</dt>
-          <dd>{inAt ? worked(inAt, outAt ? new Date(outAt) : now) : "–"}</dd>
         </div>
       </dl>
       {query.isError && (
