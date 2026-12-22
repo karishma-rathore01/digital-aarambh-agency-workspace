@@ -1,10 +1,8 @@
 import { issueOfficeChallenge, verifyOfficeProof } from "./office-proof.server";
-import { publicOfficeAddress } from "./office-network.server";
 import {
   matchOfficeNetwork,
   readOfficeAddresses,
   registerOfficeAddress,
-  type OfficeAddressRow,
 } from "./office-registry.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -36,7 +34,7 @@ import {
   type SalesActivityRecord,
   type DailySalesReportInput,
   type DailySalesReport,
-  type OfficeAddress, type OfficeNetworkView,
+  type OfficeNetworkView,
   type DailyPlanInput, type MemberClassificationInput, type LeaveRequestInput, type LeaveReviewInput,
 } from "./workspace-mvp";
 
@@ -615,34 +613,6 @@ export async function newOfficeChallenge(ctx: PinContext, purpose: OfficePurpose
   return issueOfficeChallenge(ctx, purpose);
 }
 
-async function describeOfficeAddresses(
-  rows: OfficeAddressRow[],
-  founder: boolean,
-): Promise<OfficeAddress[]> {
-  const ids = [...new Set(rows.flatMap((row) => (row.registeredBy ? [row.registeredBy] : [])))];
-  const names = new Map<string, string>();
-  if (ids.length) {
-    const { data, error } = await db().from("profiles").select("id,full_name,email").in("id", ids);
-    if (error) failed("load office network names");
-    for (const row of data) names.set(row.id, row.full_name?.trim() || row.email || "Team member");
-  }
-  // Members see that the office is connected and who connected it, never the address itself.
-  return rows
-    .filter((row) => founder || row.active)
-    .map((row) => {
-      const ipv6 = row.ip.includes(":");
-      return {
-        id: founder ? row.id : null,
-        kind: ipv6 ? "IPv6" : "IPv4",
-        address: founder ? row.ip : null,
-        active: row.active,
-        source: row.source,
-        registeredBy: row.registeredBy ? (names.get(row.registeredBy) ?? "Former member") : null,
-        registeredAt: row.registeredAt,
-      };
-    });
-}
-
 export async function officeNetworkSetup(
   ctx: PinContext,
   enroll: boolean,
@@ -650,7 +620,7 @@ export async function officeNetworkSetup(
 ): Promise<OfficeNetworkView> {
   // Any member can connect the shared office network, but only with a fresh signed proof
   // of the connection they are on. The Founder can view it from anywhere.
-  const role = await roleFor(ctx, "overview", !enroll);
+  await roleFor(ctx, "overview", !enroll);
   let candidate: string | undefined;
   if (proof) {
     try {
@@ -662,34 +632,12 @@ export async function officeNetworkSetup(
       throw new Error("Office network could not be verified. Turn off any VPN, then try again.");
     await registerOfficeAddress(candidate, ctx.userId, "wifi");
   }
-  const { shared, rows } = await readOfficeAddresses();
+  const { rows } = await readOfficeAddresses();
   return {
     network: matchOfficeNetwork(rows, candidate),
     canEnroll: Boolean(candidate),
     proof: candidate ? "accepted" : proof ? "rejected" : "missing",
-    shared,
-    addresses: await describeOfficeAddresses(rows, role === "founder"),
   };
-}
-
-/** Founder + PIN only: set the office address without being on the office Wi-Fi. */
-export async function setOfficeAddress(ctx: PinContext, input: string) {
-  await roleFor(ctx, "team");
-  const address = publicOfficeAddress(input);
-  if (!address)
-    throw new Error(
-      "Enter the office's public IP address. Router addresses such as 192.168.1.1 won't work.",
-    );
-  await registerOfficeAddress(address, ctx.userId, "manual");
-}
-
-/** Founder + PIN only: make a previously registered address active again. */
-export async function restoreOfficeAddress(ctx: PinContext, id: string) {
-  await roleFor(ctx, "team");
-  const { rows } = await readOfficeAddresses();
-  const row = rows.find((entry) => entry.id === id);
-  if (!row) throw new Error("This saved network is no longer available. Refresh and try again.");
-  await registerOfficeAddress(row.ip, ctx.userId, "restored");
 }
 
 // One roster row per member, including people with no attendance record for the date.

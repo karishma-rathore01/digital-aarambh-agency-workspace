@@ -14,10 +14,7 @@ import {
   newOfficeChallenge,
   officeClock,
   officeNetworkSetup,
-  restoreOfficeAddress,
-  setOfficeAddress,
 } from "@/lib/workspace-mvp.server";
-import { publicOfficeAddress } from "@/lib/office-network.server";
 
 const KEY = "test-only-verifier-key-with-32-characters";
 const ctx = (role: "founder" | "member") =>
@@ -123,8 +120,8 @@ describe("shared office Wi-Fi", () => {
       p_user: "member",
       p_source: "wifi",
     });
-    expect(view.addresses).toHaveLength(2);
-    expect(view.addresses.every((entry) => entry.address === null && entry.id === null)).toBe(true);
+    // The browser learns only the status, never an address or who connected it.
+    expect(Object.keys(view).sort()).toEqual(["canEnroll", "network", "proof"]);
   });
 
   it("does not accept a proof issued for a different action", async () => {
@@ -134,34 +131,16 @@ describe("shared office Wi-Fi", () => {
     );
   });
 
-  it("lets only the Founder set or restore an address remotely", async () => {
-    await setOfficeAddress(ctx("founder"), " 122.160.10.99 ");
-    expect(api.rpc).toHaveBeenLastCalledWith(
-      "workspace_register_office_address",
-      expect.objectContaining({ p_ip: "122.160.10.99", p_source: "manual" }),
-    );
-    await restoreOfficeAddress(ctx("founder"), "c");
-    expect(api.rpc).toHaveBeenLastCalledWith(
-      "workspace_register_office_address",
-      expect.objectContaining({ p_ip: "106.215.80.4", p_source: "restored" }),
-    );
-    expect(api.pin).toHaveBeenCalledTimes(2);
-    await expect(setOfficeAddress(ctx("member"), "122.160.10.99")).rejects.toThrow("access");
-    await expect(restoreOfficeAddress(ctx("member"), "c")).rejects.toThrow("access");
-  });
-
-  it("rejects router addresses typed by mistake", () => {
-    for (const ip of ["192.168.1.1", "10.0.0.1", "172.20.0.1", "100.64.0.1", "127.0.0.1", "fe80::1", "office"])
-      expect(publicOfficeAddress(ip)).toBeUndefined();
-    expect(publicOfficeAddress("2401:4900:1:2:3:4:5:6")).toBe("2401:4900:1:2::");
-  });
-
   it("keeps working on the original table before the SQL upgrade is applied", async () => {
     addressError = { code: "PGRST205" };
     original = "122.160.10.25/32";
     expect((await clock("122.160.10.25")).network).toBe("verified");
     addressError = { code: "PGRST202" };
-    await setOfficeAddress(ctx("founder"), "122.160.10.77");
+    await officeNetworkSetup(
+      ctx("member"),
+      true,
+      workerProof(await newOfficeChallenge(ctx("member"), "enroll"), "122.160.10.77"),
+    );
     expect(upsert).toHaveBeenCalledWith(
       { singleton: true, public_ip: "122.160.10.77" },
       { onConflict: "singleton" },

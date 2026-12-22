@@ -379,9 +379,8 @@ describe("team operations permissions", () => {
     api.pinStatus.mockResolvedValueOnce({ role: "founder", verified: true });
     api.from.mockReturnValue(addresses([{ public_ip: "192.0.2.4", active: true }]));
     const result = await officeNetworkSetup(ctx("founder"), false);
-    expect(result).toMatchObject({ network: "off_network", canEnroll: false, proof: "missing" });
     // The Founder sees the team connection without being on the office Wi-Fi.
-    expect(result.addresses).toMatchObject([{ kind: "IPv4", address: "192.0.2.4", active: true }]);
+    expect(result).toEqual({ network: "off_network", canEnroll: false, proof: "missing" });
     expect(api.rpc).not.toHaveBeenCalled();
   });
 

@@ -16,8 +16,6 @@ import {
   officeClockSchema,
   officeChallengeSchema,
   officeNetworkSetupSchema,
-  officeAddressSchema,
-  officeRestoreSchema,
   saveClientInformationSchema,
   saveClientNotesSchema,
   specificClientSchema,
@@ -177,22 +175,6 @@ export const configureOfficeNetwork = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { officeNetworkSetup } = await import("./workspace-mvp.server");
     return officeNetworkSetup(context, data.enroll, data.proof);
-  });
-
-export const saveOfficeAddress = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator((value: unknown) => officeAddressSchema.parse(value))
-  .handler(async ({ context, data }) => {
-    const { setOfficeAddress } = await import("./workspace-mvp.server");
-    await setOfficeAddress(context, data.address);
-  });
-
-export const restoreOfficeNetwork = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator((value: unknown) => officeRestoreSchema.parse(value))
-  .handler(async ({ context, data }) => {
-    const { restoreOfficeAddress } = await import("./workspace-mvp.server");
-    await restoreOfficeAddress(context, data.id);
   });
 
 export const correctWorkspaceAttendanceTimes = createServerFn({ method: "POST" })

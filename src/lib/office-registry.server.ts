@@ -9,12 +9,8 @@ import type { OfficeAddressSource } from "./workspace-mvp";
 const db = () => supabaseAdmin as unknown as SupabaseClient;
 
 export type OfficeAddressRow = {
-  id: string | null;
   ip: string;
   active: boolean;
-  source: OfficeAddressSource | null;
-  registeredBy: string | null;
-  registeredAt: string | null;
 };
 
 const missing = (code?: string) =>
@@ -36,37 +32,27 @@ async function readOriginal(): Promise<OfficeAddressRow[]> {
   if (!data) return [];
   return [
     {
-      id: null,
       ip: bare(data.public_ip),
       active: true,
-      source: null,
-      registeredBy: null,
-      registeredAt: null,
     },
   ];
 }
 
 export async function readOfficeAddresses(): Promise<{
-  shared: boolean;
   rows: OfficeAddressRow[];
 }> {
   const { data, error } = await db()
     .from("workspace_office_addresses")
-    .select("id,public_ip,active,source,registered_by,registered_at")
+    .select("public_ip,active")
     .order("active", { ascending: false })
     .order("registered_at", { ascending: false })
     .limit(20);
-  if (missing(error?.code)) return { shared: false, rows: await readOriginal() };
+  if (missing(error?.code)) return { rows: await readOriginal() };
   if (error) failed("load office addresses");
   return {
-    shared: true,
     rows: data.map((row) => ({
-      id: row.id as string,
       ip: bare(row.public_ip),
       active: row.active as boolean,
-      source: row.source as OfficeAddressSource,
-      registeredBy: row.registered_by as string | null,
-      registeredAt: row.registered_at as string,
     })),
   };
 }
