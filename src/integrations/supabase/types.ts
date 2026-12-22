@@ -249,6 +249,28 @@ export type Database = {
           },
         ]
       }
+      workspace_daily_plans: {
+        Row: {
+          member_id: string
+          submitted_at: string
+          tasks: NonNullable<Json>
+          work_date: string
+        }
+        ComputedFields: never
+        Insert: {
+          member_id: string
+          submitted_at?: string
+          tasks: NonNullable<Json>
+          work_date: string
+        }
+        Update: {
+          member_id?: string
+          submitted_at?: string
+          tasks?: NonNullable<Json>
+          work_date?: string
+        }
+        Relationships: []
+      }
       workspace_daily_sales_reports: {
         Row: {
           details_shared: number
@@ -320,6 +342,31 @@ export type Database = {
         }
         Relationships: []
       }
+      workspace_intern_identity_links: {
+        Row: {
+          agency_user_id: string
+          created_at: string
+          intern_user_id: string
+          verified_at: string
+          verified_by: string
+        }
+        ComputedFields: never
+        Insert: {
+          agency_user_id: string
+          created_at?: string
+          intern_user_id: string
+          verified_at?: string
+          verified_by: string
+        }
+        Update: {
+          agency_user_id?: string
+          created_at?: string
+          intern_user_id?: string
+          verified_at?: string
+          verified_by?: string
+        }
+        Relationships: []
+      }
       workspace_leads: {
         Row: {
           assignee_id: string | null
@@ -348,6 +395,65 @@ export type Database = {
           id?: string
           stage?: string
           title?: string
+        }
+        Relationships: []
+      }
+      workspace_leave_requests: {
+        Row: {
+          created_at: string
+          end_date: string
+          id: string
+          member_id: string
+          reason: string
+          reviewed_at: string | null
+          reviewed_by: string | null
+          start_date: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          end_date: string
+          id?: string
+          member_id: string
+          reason: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          start_date: string
+          status?: string
+        }
+        Update: {
+          created_at?: string
+          end_date?: string
+          id?: string
+          member_id?: string
+          reason?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          start_date?: string
+          status?: string
+        }
+        Relationships: []
+      }
+      workspace_member_classifications: {
+        Row: {
+          department: string
+          member_id: string
+          seniority: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          department: string
+          member_id: string
+          seniority: string
+          updated_at?: string
+        }
+        Update: {
+          department?: string
+          member_id?: string
+          seniority?: string
+          updated_at?: string
         }
         Relationships: []
       }
@@ -501,6 +607,9 @@ export type Database = {
           client_id: string | null
           completed_at: string | null
           created_at: string
+          daily_plan_date: string | null
+          daily_plan_member_id: string | null
+          daily_plan_position: number | null
           due_on: string | null
           id: string
           status: string
@@ -512,6 +621,9 @@ export type Database = {
           client_id?: string | null
           completed_at?: string | null
           created_at?: string
+          daily_plan_date?: string | null
+          daily_plan_member_id?: string | null
+          daily_plan_position?: number | null
           due_on?: string | null
           id?: string
           status?: string
@@ -522,6 +634,9 @@ export type Database = {
           client_id?: string | null
           completed_at?: string | null
           created_at?: string
+          daily_plan_date?: string | null
+          daily_plan_member_id?: string | null
+          daily_plan_position?: number | null
           due_on?: string | null
           id?: string
           status?: string
@@ -605,6 +720,7 @@ export type Database = {
         Returns: boolean
       }
       is_founder: { Args: Record<PropertyKey, never>; Returns: boolean }
+      workspace_delete_leave: { Args: { p_id: string }; Returns: undefined }
       workspace_office_clock: {
         Args: { p_action: string; p_member: string }
         Returns: {
@@ -624,6 +740,10 @@ export type Database = {
           isOneToOne: false
           isSetofReturn: true
         }
+      }
+      workspace_review_leave: {
+        Args: { p_decision: string; p_id: string; p_reviewer: string }
+        Returns: undefined
       }
       workspace_submission_counts: {
         Args: Record<PropertyKey, never>
