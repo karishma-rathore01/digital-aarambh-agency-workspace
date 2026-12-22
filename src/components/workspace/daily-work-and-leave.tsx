@@ -82,7 +82,7 @@ export function MyDailyPlanSummary() {
     await save({data:parsed});
   },onSuccess:async()=>{await Promise.all([client.invalidateQueries({queryKey:["daily-member-work"]}),client.invalidateQueries({queryKey:["workspace-mvp"]}),client.invalidateQueries({queryKey:["daily-plan-history"]})]);}});
   if(!query.data?.clocked_in||!query.data.plan) return null;
-  return <section className="space-y-2 rounded-2xl border bg-card p-4">
+  return <section className="space-y-2 workspace-panel">
     <h2 className="flex items-center gap-2 font-semibold"><ClipboardList className="size-4"/> Today's submitted work plan</h2>
     <ul className="list-inside list-disc text-sm">{query.data.plan.map((x,i)=><li key={i}>{x}</li>)}</ul>
     <details><summary className="cursor-pointer text-sm text-primary">Edit today's plan</summary>
@@ -101,7 +101,7 @@ export function MyDailyPlanHistory() {
   const fn=useServerFn(getMyDailyPlanHistory);
   const [month,setMonth]=useState(()=>indiaAttendanceDate().slice(0,7));
   const query=useQuery({queryKey:["daily-plan-history",month],queryFn:()=>fn({data:{month}}),retry:false});
-  return <section className="min-w-0 space-y-3 rounded-2xl border bg-card p-4 sm:p-5">
+  return <section className="min-w-0 space-y-3 workspace-panel">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-lg font-semibold">My daily task plan history</h2>
       <Input type="month" aria-label="Work history month" value={month} max={indiaAttendanceDate().slice(0,7)}
@@ -144,7 +144,7 @@ export function LeaveApplications({founder}:{founder:boolean}) {
     if(!parsed.success){setError(parsed.error.issues[0]?.message??"Check leave dates.");return;}
     setError("");add.mutate({data:parsed.data});
   }
-  return <section className="space-y-4 rounded-2xl border bg-card p-4 md:p-5">
+  return <section className="space-y-4 workspace-panel md:p-5">
     <h2 className="text-xl font-semibold">{founder ? "Leave approvals" : "Apply for leave"}</h2>
     {!founder && <form className="grid gap-3 sm:grid-cols-2" onSubmit={submit}>
       <div><Label htmlFor="leave-start">From</Label><Input id="leave-start" name="start_date" type="date" required /></div>
@@ -189,7 +189,7 @@ export function TeamClassifications() {
   const save=useServerFn(saveWorkspaceMemberClassification);
   const query=useQuery({queryKey:["workspace-team-classifications"],queryFn:()=>list(),retry:false});
   const mutation=useMutation({mutationFn:save,onSuccess:()=>client.invalidateQueries({queryKey:["workspace-team-classifications"]})});
-  return <section className="space-y-3 rounded-2xl border bg-card p-4 md:p-5">
+  return <section className="space-y-3 workspace-panel md:p-5">
     <h2 className="text-xl font-semibold">Team roles & departments</h2>
     <p className="text-xs text-muted-foreground">These are job classifications only, not security permissions.</p>
     {query.isError&&<p className="text-sm text-destructive">Unable to load members.</p>}
@@ -219,7 +219,7 @@ export function FounderDailyPlans() {
   const list=useServerFn(getFounderDailyPlans);
   const [date,setDate]=useState(()=>indiaAttendanceDate());
   const query=useQuery({queryKey:["founder-daily-plans",date],queryFn:()=>list({data:{date}}),refetchInterval:60_000,retry:false});
-  return <section className="space-y-3 rounded-2xl border bg-card p-4 md:p-5">
+  return <section className="space-y-3 workspace-panel md:p-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-xl font-semibold">Team daily work plans</h2>
       <Input aria-label="Select daily work date" type="date" max={indiaAttendanceDate()} value={date}

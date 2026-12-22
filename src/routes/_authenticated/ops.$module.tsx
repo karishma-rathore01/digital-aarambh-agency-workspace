@@ -1,7 +1,6 @@
-import { createFileRoute, notFound, redirect, Link } from "@tanstack/react-router";
+import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { TeamWorkDashboard } from "@/components/workspace/team-operations-dashboard";
 import { WorkspaceModule } from "@/components/workspace/workspace-module";
-import { ChartNoAxesColumn, ChevronRight } from "lucide-react";
 import { useWorkspaceRole } from "@/components/workspace/workspace-role";
 import { moduleSchema } from "@/lib/workspace-mvp";
 
@@ -24,20 +23,7 @@ function Page() {
         {role === "founder" && (
           <header className="module-hero">
             <div>
-              <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                <Link to="/">Workspace</Link>
-                <ChevronRight className="size-3" />
-                Team analytics
-              </p>
-              <div className="mt-4 flex items-center gap-3">
-                <span className="module-hero-icon">
-                  <ChartNoAxesColumn className="size-6" />
-                </span>
-                <div>
-                  <p className="eyebrow text-primary">Agency reporting</p>
-                  <h1 className="mt-1 text-3xl font-semibold sm:text-4xl">Team analytics</h1>
-                </div>
-              </div>
+              <h1 className="text-3xl font-semibold sm:text-4xl">Team analytics</h1>
               <p className="mt-3 text-sm text-muted-foreground">
                 Explore assigned work and weekly delivery records.
               </p>

@@ -63,6 +63,21 @@ const ctx = (role?: string) =>
     },
   }) as unknown as PinContext;
 
+const addresses = (rows: Array<{ public_ip: string; active: boolean }>) => {
+  const q = {
+    select: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockResolvedValue({
+      data: rows.map((row, i) => ({
+        id: `address-${i}`, source: "wifi", registered_by: null,
+        registered_at: "2026-12-22T04:00:00Z", ...row,
+      })),
+      error: null,
+    }),
+  };
+  return q;
+};
+
 describe("attendance display status", () => {
   const today = "2026-12-05";
   it("flags missing clock-out only after the date has ended", () => {
@@ -362,24 +377,12 @@ describe("team operations permissions", () => {
     );
     expect(api.from).not.toHaveBeenCalled();
     api.pinStatus.mockResolvedValueOnce({ role: "founder", verified: true });
-    const q = {
-      select: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockReturnThis(),
-      maybeSingle: vi.fn().mockResolvedValue({ data: { public_ip: "192.0.2.4" }, error: null }),
-    };
-    api.from.mockReturnValue(q);
-    const request = new Request("https://example.com", {
-      headers: { "cf-connecting-ip": "192.0.2.3" },
-    });
-    const result = await withOfficeNetwork(request, () =>
-      officeNetworkSetup(ctx("founder"), false),
-    );
-    expect(result).toEqual({
-      network: "off_network",
-      canEnroll: false,
-      diagnostic: { code: "NET-PROOF-REQUIRED" },
-    });
-    expect(api.from).toHaveBeenCalledExactlyOnceWith("workspace_office_network");
+    api.from.mockReturnValue(addresses([{ public_ip: "192.0.2.4", active: true }]));
+    const result = await officeNetworkSetup(ctx("founder"), false);
+    expect(result).toMatchObject({ network: "off_network", canEnroll: false, proof: "missing" });
+    // The Founder sees the team connection without being on the office Wi-Fi.
+    expect(result.addresses).toMatchObject([{ kind: "IPv4", address: "192.0.2.4", active: true }]);
+    expect(api.rpc).not.toHaveBeenCalled();
   });
 
   it("does not write attendance off-network and reads only the current member's record", async () => {
@@ -388,7 +391,8 @@ describe("team operations permissions", () => {
       eq: vi.fn().mockReturnThis(),
       maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
     };
-    api.from.mockReturnValue(q);
+    api.from.mockImplementation((table: string) =>
+      table === "workspace_office_addresses" ? addresses([]) : q);
     expect(await officeClock(ctx("member"), "out")).toMatchObject({ today: null });
     expect(api.rpc).not.toHaveBeenCalled();
     expect(q.eq).toHaveBeenCalledWith("member_id", "my-account");
@@ -398,9 +402,11 @@ describe("team operations permissions", () => {
     const q = {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
-      maybeSingle: vi.fn().mockResolvedValue({ data: { public_ip: "192.0.2.3" }, error: null }),
+      maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
     };
-    api.from.mockReturnValue(q);
+    api.from.mockImplementation((table: string) =>
+      table === "workspace_office_addresses"
+        ? addresses([{ public_ip: "192.0.2.3", active: true }]) : q);
     const request = new Request("https://example.com", {
       headers: { "cf-connecting-ip": "192.0.2.3" },
     });

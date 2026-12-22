@@ -115,23 +115,22 @@ export function ModuleOverview({
             ? "Data unavailable"
             : fetching
               ? "Refreshing records…"
-              : "Live workspace · auto-refresh"}
+              : "Up to date"}
         </p>
         <Button variant="outline" size="sm" disabled={fetching} onClick={onRefresh}>
           <RefreshCw className={fetching ? "size-4 animate-spin" : "size-4"} /> Refresh
         </Button>
       </div>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="metric-strip sm:grid-cols-3">
         {metrics[module].map((metric, i) => {
           const Icon = icons[i] ?? Layers3;
           return (
-            <article key={metric.label} className="module-metric">
-              <span className="workspace-icon">
-                <Icon className="size-4" />
-              </span>
+            <article key={metric.label} className="workspace-metric">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-muted-foreground">{metric.label}</p>
-                <p className="my-1 text-3xl font-semibold tabular-nums">
+                <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Icon className="size-4 text-primary" /> {metric.label}
+                </p>
+                <p className="metric-number">
                   {error ? "—" : data ? metric.value : "…"}
                 </p>
                 <p className="text-xs text-muted-foreground">{metric.hint}</p>

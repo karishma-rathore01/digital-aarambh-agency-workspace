@@ -246,6 +246,29 @@ export const officeClockSchema = z.object({ action: z.enum(["in", "out"]), proof
 export const weeklyWorkSchema = z.object({ weeksAgo: z.number().int().min(0).max(12) });
 
 export const officeNetworkSetupSchema = z.object({ enroll: z.boolean(), proof: z.string().max(4096).nullable() });
+export const officeAddressSchema = z.object({ address: z.string().trim().min(3).max(64) });
+export const officeRestoreSchema = z.object({ id });
+export type OfficeAddressSource = "wifi" | "manual" | "restored" | "imported";
+export type OfficeAddress = {
+  id: string | null;
+  kind: "IPv4" | "IPv6";
+  /** Only sent to the Founder. */
+  address: string | null;
+  active: boolean;
+  source: OfficeAddressSource | null;
+  registeredBy: string | null;
+  registeredAt: string | null;
+};
+export type OfficeMatch = "not_configured" | "verified" | "off_network";
+export type OfficeNetworkView = {
+  network: OfficeMatch;
+  /** This device sent a valid proof, so its connection can be registered. */
+  canEnroll: boolean;
+  proof: "accepted" | "rejected" | "missing";
+  /** False until ops/workspace-shared-office-network.sql has been applied. */
+  shared: boolean;
+  addresses: OfficeAddress[];
+};
 export const officeChallengeSchema = z.object({ purpose: z.enum(["status", "enroll", "in", "out"]) });
 const attendanceClockFormat = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",

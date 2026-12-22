@@ -44,6 +44,9 @@ const data: WorkspaceView = {
     },
   ],
 };
+const row = (title: string) =>
+  within(screen.getAllByText(title)[0]!.closest("tr")!);
+const listed = (title: string) => screen.queryAllByText(title).length > 0;
 function mount(value: WorkspaceView = data) {
   const assign = vi.fn();
   render(
@@ -56,14 +59,14 @@ function mount(value: WorkspaceView = data) {
 describe("Task assignment register", () => {
   it("shows two status choices and filters by selected member", () => {
     const assign = mount();
-    expect(screen.getByText("Edit reel")).toBeInTheDocument();
+    expect(listed("Edit reel")).toBe(true);
     expect(screen.queryByRole("option", { name: "In Progress" })).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Status for Review content" })).toHaveValue("todo");
-    expect(screen.getByRole("combobox", { name: "Status for Edit reel" })).toHaveValue("done");
+    expect(row("Review content").getByRole("button", { name: "Mark complete" })).toBeInTheDocument();
+    expect(row("Edit reel").getByRole("button", { name: "Reopen" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Alice/ }));
-    expect(screen.getByText("Design poster")).toBeInTheDocument();
-    expect(screen.getByText("Review content")).toBeInTheDocument();
-    expect(screen.queryByText("Edit reel")).not.toBeInTheDocument();
+    expect(listed("Design poster")).toBe(true);
+    expect(listed("Review content")).toBe(true);
+    expect(listed("Edit reel")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Assign task" }));
     expect(assign).toHaveBeenCalledWith("alice");
   });
@@ -76,21 +79,19 @@ describe("Task assignment register", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Search task details" }), {
       target: { value: "cream" },
     });
-    expect(screen.getByText("Design poster")).toBeInTheDocument();
-    expect(screen.queryByText("Review content")).not.toBeInTheDocument();
+    expect(listed("Design poster")).toBe(true);
+    expect(listed("Review content")).toBe(false);
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
   });
   it("filters completed tasks and saves completion using the existing task endpoint", async () => {
     api.update.mockResolvedValueOnce(undefined);
     mount();
     fireEvent.click(screen.getByRole("button", { name: /Completed · 1/ }));
-    expect(screen.getByText("Edit reel")).toBeInTheDocument();
-    expect(screen.queryByText("Design poster")).not.toBeInTheDocument();
+    expect(listed("Edit reel")).toBe(true);
+    expect(listed("Design poster")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: /To Do · 2/ }));
-    expect(screen.getByText("Design poster")).toBeInTheDocument();
-    fireEvent.change(screen.getByRole("combobox", { name: "Status for Design poster" }), {
-      target: { value: "done" },
-    });
+    expect(listed("Design poster")).toBe(true);
+    fireEvent.click(row("Design poster").getByRole("button", { name: "Mark complete" }));
     await vi.waitFor(() =>
       expect(api.update).toHaveBeenCalledWith({
         data: { module: "tasks", id: "1", status: "done" },
@@ -100,17 +101,16 @@ describe("Task assignment register", () => {
   it("allows reopening a completed task and reports errors without claiming completion", async () => {
     api.update.mockRejectedValueOnce(new Error("Offline"));
     mount();
-    fireEvent.change(screen.getByRole("combobox", { name: "Status for Edit reel" }), {
-      target: { value: "todo" },
-    });
-    expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
-    expect(screen.getByRole("combobox", { name: "Status for Edit reel" })).toHaveValue("done");
+    fireEvent.click(row("Edit reel").getByRole("button", { name: "Reopen" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Update failed");
+    expect(row("Edit reel").getByRole("button", { name: "Reopen" })).toBeInTheDocument();
   });
   it("keeps a failed task detail draft in the editor", async () => {
     api.save.mockRejectedValueOnce(new Error("Offline"));
     mount();
-    const record = screen.getByText("Design poster").closest("article")!;
-    const view = within(record);
+    const row = screen.getAllByText("Design poster")[0]!.closest("tr")!;
+    const view = within(row.querySelector("article")!);
+    fireEvent.click(within(row).getByText("View / edit details"));
     fireEvent.click(view.getByRole("button", { name: "Edit" }));
     fireEvent.change(view.getByRole("textbox", { name: "Task instructions" }), {
       target: { value: "New instructions" },

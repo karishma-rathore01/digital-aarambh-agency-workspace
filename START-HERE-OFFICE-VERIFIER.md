@@ -1,3 +1,5 @@
+> Already set up? Follow [OFFICE-WIFI-UPDATE.md](OFFICE-WIFI-UPDATE.md) instead. This file covers the original Cloudflare setup.
+
 # Digital Aarambh — Office attendance Worker integration
 
 This patch adds a Cloudflare Worker proof flow to existing attendance, without changing PIN/login or historical records.

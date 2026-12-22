@@ -1,3 +1,4 @@
+-- SUPERSEDED by workspace-shared-office-network.sql. Do not run this again: it let Founders clock in.
 begin;
 
 create or replace function public.workspace_office_clock(p_member uuid, p_action text)

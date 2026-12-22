@@ -1,16 +1,8 @@
 import { createFileRoute, getRouteApi, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { FounderInbox, SubmitToFounder } from "@/components/workspace/founder-submissions";
-import { FounderAttendance, OfficeAttendance, OfficeNetworkSetup } from "@/components/workspace/office-attendance";
-import {
-  ArrowUpRight,
-  ShieldCheck,
-  CalendarDays,
-  LayoutGrid,
-  Users,
-  Inbox,
-  ChartNoAxesColumn,
-} from "lucide-react";
+import { FounderAttendance, OfficeAttendance } from "@/components/workspace/office-attendance";
+import { OfficeNetwork } from "@/components/workspace/office-network";
 import { TeamWorkDashboard, UrgentWork } from "@/components/workspace/team-operations-dashboard";
 import { moduleMeta } from "@/components/workspace/module-meta";
 import {
@@ -47,64 +39,49 @@ function Index() {
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-5 px-4 py-5 sm:px-6 xl:px-8 xl:py-7">
       <section className="workspace-hero">
-        <div className="relative z-10 max-w-2xl">
-          <p className="flex items-center gap-2 text-xs font-medium opacity-80">
-            <CalendarDays className="size-4" /> {today} · IST
-          </p>
-          <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl xl:text-5xl">
-            {firstName ? `Welcome, ${firstName}.` : "Your agency command centre."}
+        <div className="relative max-w-xl">
+          <p className="text-sm opacity-80">{today}</p>
+          <h1 className="mt-3 text-4xl font-semibold sm:text-5xl">
+            {firstName ? `Welcome, ${firstName}` : "Welcome"}
           </h1>
-          <p className="mt-3 max-w-xl text-sm leading-relaxed opacity-85 sm:text-base">
+          <p className="mt-3 max-w-md text-sm leading-relaxed opacity-85 sm:text-base">
             {founder
-              ? "Lead the agency with clarity. Stay on top of delivery, people and client operations."
-              : "Your work, priorities and agency updates — all in one place."}
+              ? "Delivery, people and clients at a glance."
+              : "Your attendance, today's work and agency updates."}
           </p>
-          <div className="mt-5 flex flex-wrap gap-2">
+          <div className="mt-6 flex flex-wrap gap-2">
+            <Link to="/ops/$module" params={{ module: "tasks" }} className="workspace-hero-action">
+              Open tasks
+            </Link>
             <button
               type="button"
-              className="workspace-hero-action"
+              className="workspace-hero-secondary"
               onClick={() => setTab("people")}
             >
-              {" "}
-              {founder ? "Team operations" : "My daily work"} <ArrowUpRight className="size-4" />
+              {founder ? "Team and office Wi-Fi" : "My day"}
             </button>
-            <Link
-              to="/ops/$module"
-              params={{ module: "tasks" }}
-              className="workspace-hero-secondary"
-            >
-              Open tasks <ArrowUpRight className="size-4" />
-            </Link>
           </div>
         </div>
-        <div className="relative z-10 flex items-center gap-2 self-start rounded-full border border-current/20 px-3 py-2 text-xs font-semibold">
-          <ShieldCheck className="size-4" />
-          {founder ? "Founder access" : "Team access"}
-        </div>
       </section>
-{role === "member" && (
-  <OfficeAttendance memberId={user.id} />
-)}
-      <Tabs value={tab} onValueChange={setTab} className="min-w-0">        <TabsList className="workspace-tabs">
-          <TabsTrigger value="overview">
-            <LayoutGrid className="size-4" /> Overview
-          </TabsTrigger>
-          <TabsTrigger value="people">
-            <Users className="size-4" /> {founder ? "People" : "My day"}
-          </TabsTrigger>
-          <TabsTrigger value="inbox">
-            <Inbox className="size-4" /> Inbox & leave
-          </TabsTrigger>
-          <TabsTrigger value="reports">
-            <ChartNoAxesColumn className="size-4" /> Reports
-          </TabsTrigger>
+      {role === "member" && (
+        <div className="grid items-start gap-5 xl:grid-cols-2">
+          <OfficeAttendance memberId={user.id} />
+          <OfficeNetwork userId={user.id} />
+        </div>
+      )}
+      <Tabs value={tab} onValueChange={setTab} className="min-w-0">
+        <TabsList className="workspace-tabs">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="people">{founder ? "People" : "My day"}</TabsTrigger>
+          <TabsTrigger value="inbox">Inbox and leave</TabsTrigger>
+          <TabsTrigger value="reports">Reports</TabsTrigger>
         </TabsList>
         <TabsContent value="overview" className="workspace-tab-content">
           <CommandCenter />
           <UrgentWork />
           <section aria-label="Workspace modules">
             <h2 className="mb-3 text-lg font-semibold">Quick access</h2>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="quick-grid">
               {modules
                 .filter((module) => founder || isShared(module))
                 .map((module) => {
@@ -114,7 +91,7 @@ function Index() {
                       to="/ops/$module"
                       params={{ module }}
                       key={module}
-                      className="workspace-quick group"
+                      className="workspace-quick"
                     >
                       <span className="workspace-icon">
                         <meta.icon className="size-4" />
@@ -125,7 +102,6 @@ function Index() {
                           {meta.description}
                         </p>
                       </div>
-                      <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground group-hover:text-primary" />
                     </Link>
                   );
                 })}
@@ -133,7 +109,7 @@ function Index() {
           </section>
         </TabsContent>
         <TabsContent value="people" className="workspace-tab-content">
-          {founder && <OfficeNetworkSetup founderId={user.id} />}
+          {founder && <OfficeNetwork userId={user.id} />}
           {founder && <FounderAttendance founderId={user.id} />}
           {!founder && <MyRoleAndDepartment />}
           {!founder && <MyDailyPlanSummary />}

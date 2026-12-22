@@ -1,7 +1,11 @@
 import { issueOfficeChallenge, verifyOfficeProof } from "./office-proof.server";
+import { publicOfficeAddress } from "./office-network.server";
 import {
-  officeNetworkFingerprint,
-} from "./office-network.server";
+  matchOfficeNetwork,
+  readOfficeAddresses,
+  registerOfficeAddress,
+  type OfficeAddressRow,
+} from "./office-registry.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
@@ -32,6 +36,7 @@ import {
   type SalesActivityRecord,
   type DailySalesReportInput,
   type DailySalesReport,
+  type OfficeAddress, type OfficeNetworkView,
   type DailyPlanInput, type MemberClassificationInput, type LeaveRequestInput, type LeaveReviewInput,
 } from "./workspace-mvp";
 
@@ -603,16 +608,6 @@ const indiaDay = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 
-async function readOfficeNetwork(): Promise<string | null> {
-  const { data, error } = await db()
-    .from("workspace_office_network")
-    .select("public_ip")
-    .eq("singleton", true)
-    .maybeSingle();
-  if (error) failed("load office network");
-  return data ? (String(data.public_ip).split("/")[0] ?? null) : null;
-}
-
 type OfficePurpose = "status" | "enroll" | "in" | "out";
 
 export async function newOfficeChallenge(ctx: PinContext, purpose: OfficePurpose) {
@@ -620,33 +615,81 @@ export async function newOfficeChallenge(ctx: PinContext, purpose: OfficePurpose
   return issueOfficeChallenge(ctx, purpose);
 }
 
-export async function officeNetworkSetup(ctx: PinContext, enroll: boolean, proof: string | null = null) {
-  // Members may manage the shared office connection too. Registration/replacement
-  // still requires a fresh, signed proof from the current network.
-  await roleFor(ctx, "overview", !enroll);
+async function describeOfficeAddresses(
+  rows: OfficeAddressRow[],
+  founder: boolean,
+): Promise<OfficeAddress[]> {
+  const ids = [...new Set(rows.flatMap((row) => (row.registeredBy ? [row.registeredBy] : [])))];
+  const names = new Map<string, string>();
+  if (ids.length) {
+    const { data, error } = await db().from("profiles").select("id,full_name,email").in("id", ids);
+    if (error) failed("load office network names");
+    for (const row of data) names.set(row.id, row.full_name?.trim() || row.email || "Team member");
+  }
+  // Members see that the office is connected and who connected it, never the address itself.
+  return rows
+    .filter((row) => founder || row.active)
+    .map((row) => {
+      const ipv6 = row.ip.includes(":");
+      return {
+        id: founder ? row.id : null,
+        kind: ipv6 ? "IPv6" : "IPv4",
+        address: founder ? row.ip : null,
+        active: row.active,
+        source: row.source,
+        registeredBy: row.registeredBy ? (names.get(row.registeredBy) ?? "Former member") : null,
+        registeredAt: row.registeredAt,
+      };
+    });
+}
+
+export async function officeNetworkSetup(
+  ctx: PinContext,
+  enroll: boolean,
+  proof: string | null = null,
+): Promise<OfficeNetworkView> {
+  // Any member can connect the shared office network, but only with a fresh signed proof
+  // of the connection they are on. The Founder can view it from anywhere.
+  const role = await roleFor(ctx, "overview", !enroll);
   let candidate: string | undefined;
-  let valid = false;
   if (proof) {
     try {
       candidate = await verifyOfficeProof(ctx, enroll ? "enroll" : "status", proof);
-      valid = true;
     } catch { /* Fail closed; do not reveal IP or proof. */ }
   }
   if (enroll) {
-    if (!candidate) throw new Error("Office network could not be verified. Recheck on the published app.");
-    const { error } = await db()
-      .from("workspace_office_network")
-      .upsert({ singleton: true, public_ip: candidate }, { onConflict: "singleton" });
-    if (error) failed("register office network");
+    if (!candidate)
+      throw new Error("Office network could not be verified. Turn off any VPN, then try again.");
+    await registerOfficeAddress(candidate, ctx.userId, "wifi");
   }
-  const registered = await readOfficeNetwork();
-  const network = !registered ? "not_configured"
-    : candidate && officeNetworkFingerprint(registered) === candidate ? "verified" : "off_network";
+  const { shared, rows } = await readOfficeAddresses();
   return {
-    network,
-    canEnroll: valid,
-    diagnostic: { code: valid ? "NET-OK" : proof ? "NET-PROOF-INVALID" : "NET-PROOF-REQUIRED" } as const,
+    network: matchOfficeNetwork(rows, candidate),
+    canEnroll: Boolean(candidate),
+    proof: candidate ? "accepted" : proof ? "rejected" : "missing",
+    shared,
+    addresses: await describeOfficeAddresses(rows, role === "founder"),
   };
+}
+
+/** Founder + PIN only: set the office address without being on the office Wi-Fi. */
+export async function setOfficeAddress(ctx: PinContext, input: string) {
+  await roleFor(ctx, "team");
+  const address = publicOfficeAddress(input);
+  if (!address)
+    throw new Error(
+      "Enter the office's public IP address. Router addresses such as 192.168.1.1 won't work.",
+    );
+  await registerOfficeAddress(address, ctx.userId, "manual");
+}
+
+/** Founder + PIN only: make a previously registered address active again. */
+export async function restoreOfficeAddress(ctx: PinContext, id: string) {
+  await roleFor(ctx, "team");
+  const { rows } = await readOfficeAddresses();
+  const row = rows.find((entry) => entry.id === id);
+  if (!row) throw new Error("This saved network is no longer available. Refresh and try again.");
+  await registerOfficeAddress(row.ip, ctx.userId, "restored");
 }
 
 // One roster row per member, including people with no attendance record for the date.
@@ -711,13 +754,8 @@ export async function officeClock(
     }
   }
 
-  const registered = await readOfficeNetwork();
-
-  const network = !registered
-    ? "not_configured"
-    : candidate && officeNetworkFingerprint(registered) === candidate
-      ? "verified"
-      : "off_network";
+  const { rows } = await readOfficeAddresses();
+  const network = matchOfficeNetwork(rows, candidate);
 
   const table = db().from("workspace_attendance");
 
@@ -742,6 +780,7 @@ export async function officeClock(
 
   return {
     network,
+    proof: candidate ? ("accepted" as const) : proof ? ("rejected" as const) : ("missing" as const),
     today: today && {
       status: today.status,
       clock_in_at: today.clock_in_at,

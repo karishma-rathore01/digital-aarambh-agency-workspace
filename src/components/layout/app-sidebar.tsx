@@ -2,7 +2,7 @@ import { moduleMeta } from "@/components/workspace/module-meta";
 import { useWorkspaceRole } from "@/components/workspace/workspace-role";
 import { isShared, modules } from "@/lib/workspace-mvp";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { LayoutDashboard, Settings, Sparkles, X } from "lucide-react";
+import { LayoutDashboard, Settings, X } from "lucide-react";
 
 import {
   Sidebar,
@@ -57,7 +57,7 @@ export function AppSidebar({ onOpenAccount }: { onOpenAccount: () => void }) {
 
       <SidebarContent className="px-1">
         <SidebarGroup>
-          <SidebarGroupLabel className="eyebrow text-sidebar-muted">Workspace</SidebarGroupLabel>
+          <SidebarGroupLabel className="text-xs font-medium text-sidebar-muted">Workspace</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {mainNav.map((item) => {
@@ -68,7 +68,7 @@ export function AppSidebar({ onOpenAccount }: { onOpenAccount: () => void }) {
                       asChild
                       isActive={active}
                       tooltip={item.title}
-                      className="h-11 lg:h-10 data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground"
+                      className="h-11 lg:h-10"
                     >
                       <Link
                         to={item.url}
@@ -91,7 +91,7 @@ export function AppSidebar({ onOpenAccount }: { onOpenAccount: () => void }) {
           { title: "Team & delivery", items: ["tasks", "attendance", "team-work", "team"] },
         ].map((group) => (
           <SidebarGroup key={group.title}>
-            <SidebarGroupLabel className="eyebrow text-sidebar-muted">
+            <SidebarGroupLabel className="text-xs font-medium text-sidebar-muted">
               {group.title}
             </SidebarGroupLabel>
             <SidebarGroupContent>
@@ -147,10 +147,6 @@ export function AppSidebar({ onOpenAccount }: { onOpenAccount: () => void }) {
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
-        <div className="flex items-center gap-2 text-xs text-sidebar-muted">
-          <Sparkles className="size-4 shrink-0 text-sidebar-primary" />
-          <span className="truncate group-data-[collapsible=icon]:hidden">Private workspace</span>
-        </div>
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

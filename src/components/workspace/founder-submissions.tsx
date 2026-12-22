@@ -46,7 +46,7 @@ export function SubmitToFounder() {
   return (
     <section
       aria-label="Submit to Founder"
-      className="space-y-4 rounded-2xl border bg-card p-5 shadow-card"
+      className="space-y-4 workspace-panel shadow-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -154,7 +154,7 @@ export function FounderInbox() {
   return (
     <section
       aria-label="Founder inbox"
-      className="space-y-4 rounded-2xl border bg-card p-5 shadow-card"
+      className="space-y-4 workspace-panel shadow-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>

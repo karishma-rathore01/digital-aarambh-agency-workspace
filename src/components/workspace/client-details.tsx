@@ -52,7 +52,7 @@ export function ClientDetails({
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-3xl">
-        <DialogHeader className="rounded-xl border bg-gradient-warm p-4"><p className="eyebrow text-primary">Client workspace</p>
+        <DialogHeader className="rounded-xl border bg-gradient-warm p-4">
           <DialogTitle className="break-words text-2xl">{title}</DialogTitle>
           <DialogDescription>
             {data

@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import {
-  ArrowUpRight,
   Building2,
   CalendarDays,
   CheckCircle2,
@@ -98,13 +97,12 @@ export function CommandCenter() {
               : "Auto-refresh every minute"}
           {lastUpdated > 0 && (
             <span className="hidden sm:inline">
-              ·{" "}
+              Updated{" "}
               {new Intl.DateTimeFormat("en-IN", {
                 hour: "numeric",
                 minute: "2-digit",
                 timeZone: "Asia/Kolkata",
-              }).format(lastUpdated)}{" "}
-              IST
+              }).format(lastUpdated)}
             </span>
           )}
         </div>
@@ -117,7 +115,7 @@ export function CommandCenter() {
           <RefreshCw className={fetching ? "size-3.5 animate-spin" : "size-3.5"} /> Refresh
         </Button>
       </div>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="metric-strip grid-cols-2 xl:grid-cols-4">
         {cards.map((card) => (
           <Link
             key={card.module}
@@ -125,20 +123,14 @@ export function CommandCenter() {
             params={{ module: card.module }}
             className="workspace-metric group"
           >
-            <div className="flex items-center justify-between gap-1">
-              <span className="workspace-icon">
-                <card.icon className="size-4" />
-              </span>
-              <ArrowUpRight className="size-4 text-muted-foreground transition group-hover:text-primary" />
-            </div>
-            <p className="mt-4 text-xs font-semibold text-muted-foreground sm:text-sm">
-              {card.label}
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <card.icon className="size-4 text-primary" /> {card.label}
             </p>
-            <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">
+            <p className="metric-number">
               {card.error ? "—" : (card.count ?? "…")}
             </p>
             <p className="mt-2 text-xs text-muted-foreground">
-              {card.error ? "Unavailable · open to retry" : card.hint}
+              {card.error ? "Unavailable. Open to retry." : card.hint}
             </p>
           </Link>
         ))}
@@ -147,7 +139,6 @@ export function CommandCenter() {
         <div className="workspace-panel min-w-0">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="eyebrow text-primary">Priority queue</p>
               <h2 className="mt-1 text-xl font-semibold">Needs attention</h2>
             </div>
             <Link
@@ -155,7 +146,7 @@ export function CommandCenter() {
               params={{ module: "tasks" }}
               className="flex items-center gap-1 text-xs font-semibold text-primary"
             >
-              All tasks <ArrowUpRight className="size-3.5" />
+              All tasks
             </Link>
           </div>
           {tasks.isError ? (
@@ -218,7 +209,6 @@ export function CommandCenter() {
           )}
         </div>
         <div className="workspace-panel flex flex-col">
-          <p className="eyebrow text-primary">Delivery performance</p>
           <h2 className="mt-1 text-xl font-semibold">Task completion</h2>
           {tasks.data && !tasks.isError ? (
             <>
@@ -267,22 +257,17 @@ export function CommandCenter() {
             to="/ops/$module"
             params={{ module: role === "founder" ? "team-work" : "tasks" }}
           >
-            {role === "founder" ? "Open team analytics" : "Open my tasks"}{" "}
-            <ArrowUpRight className="inline size-4" />
+            {role === "founder" ? "Open team analytics" : "Open my tasks"}
           </Link>
         </div>
       </div>
       <div className="workspace-panel">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="eyebrow text-primary">Workflow automation</p>
             <h2 className="mt-1 text-xl font-semibold">Action required</h2>
           </div>
-          <span className="rounded-full bg-muted px-3 py-1.5 text-xs text-muted-foreground">
-            Auto-calculated
-          </span>
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="quick-grid mt-4">
           <Link className="workspace-quick group" to="/ops/$module" params={{ module: "pipeline" }}>
             <span className="workspace-icon">
               <Clock3 className="size-4" />

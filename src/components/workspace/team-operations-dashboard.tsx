@@ -86,7 +86,7 @@ export function UrgentWork() {
       {role === "founder" && open && (
         <form
           onSubmit={submit}
-          className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-[1fr_auto_auto] sm:items-end"
+          className="grid gap-3 workspace-panel sm:grid-cols-[1fr_auto_auto] sm:items-end"
         >
           <p className="text-sm text-muted-foreground sm:col-span-3">
             Everyone in the workspace will see this notice. Use a team-safe title.
@@ -248,7 +248,6 @@ export function TeamWorkDashboard() {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="eyebrow text-primary">Founder only</p>
           <h2 className="mt-2 text-2xl font-semibold">Team Work Dashboard</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Pending assignments and weekly task completions.

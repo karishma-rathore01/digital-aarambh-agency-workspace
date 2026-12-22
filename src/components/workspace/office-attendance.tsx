@@ -2,49 +2,39 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Wifi } from "lucide-react";
+import { Wifi, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DeleteRecordButton } from "@/components/workspace/delete-record-button";
+import { getOfficeProof } from "@/lib/office-proof-client";
 import {
-  configureOfficeNetwork,
   listFounderAttendanceSummary,
   syncOfficeClock,
   createOfficeChallenge,
 } from "@/lib/workspace-mvp.functions";
-import { attendanceTime, effectiveAttendanceStatus, indiaAttendanceDate, missingAttendanceClockOut } from "@/lib/workspace-mvp";
+import {
+  attendanceTime,
+  effectiveAttendanceStatus,
+  indiaAttendanceDate,
+} from "@/lib/workspace-mvp";
+import { useWorkspaceRole } from "./workspace-role";
 
-const WORKER_URL = "https://aarambh-office-verifier.digitialaarambh.workers.dev/proof";
-type ProofResult = { proof: string | null; diagnostic: string | null };
-async function getOfficeProof(issue: (args: { data: { purpose: "status" | "enroll" | "in" | "out" } }) => Promise<string>,
-  purpose: "status" | "enroll" | "in" | "out"): Promise<ProofResult> {
-  let challenge: string;
-  try {
-    challenge = await issue({ data: { purpose } });
-  } catch {
-    return { proof: null, diagnostic: "CHALLENGE_FAILED — Sign in again, then retry." };
-  }
-  try {
-    const response = await fetch(WORKER_URL, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ challenge }), cache: "no-store", credentials: "omit",
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) {
-      return { proof: null, diagnostic: `WORKER_HTTP_${response.status} — Cloudflare proof request was rejected.` };
-    }
-    const data: unknown = await response.json();
-    if (!data || typeof data !== "object" || !("proof" in data) ||
-        typeof data.proof !== "string" || data.proof.length > 4096) {
-      return { proof: null, diagnostic: "WORKER_RESPONSE_INVALID — Cloudflare did not return a valid proof." };
-    }
-    return { proof: data.proof, diagnostic: null };
-  } catch {
-    return { proof: null, diagnostic: "WORKER_UNREACHABLE — Check your browser network and Cloudflare access." };
-  }
+const shortTime = new Intl.DateTimeFormat("en-IN", {
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "Asia/Kolkata",
+});
+const text = (error: unknown) => (error instanceof Error ? error.message : "Please try again.");
+function worked(from: string, to: Date) {
+  const minutes = Math.max(0, Math.floor((to.getTime() - Date.parse(from)) / 60_000));
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
-
+/** Clocking belongs to team members. A Founder never sees it and never sends a clock request. */
 export function OfficeAttendance({ memberId }: { memberId: string }) {
+  return useWorkspaceRole() === "member" ? <MemberClock memberId={memberId} /> : null;
+}
+
+function MemberClock({ memberId }: { memberId: string }) {
   const client = useQueryClient();
   const clock = useServerFn(syncOfficeClock);
   const challenge = useServerFn(createOfficeChallenge);
@@ -52,237 +42,141 @@ export function OfficeAttendance({ memberId }: { memberId: string }) {
   const query = useQuery({
     queryKey: key,
     queryFn: async () => {
-      let result = await getOfficeProof(challenge, "in");
-      if (!result.proof) {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        result = await getOfficeProof(challenge, "in");
-      }
-      return clock({ data: { action: "in", proof: result.proof } });
+      const { proof, problem } = await getOfficeProof(challenge, "in");
+      return { ...(await clock({ data: { action: "in", proof } })), problem };
     },
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
     refetchOnReconnect: "always",
-    refetchInterval: (q) => q.state.data?.network === "verified" ? 30_000 : 10_000,
+    // Keep trying until clocked in; after that only a light check is needed.
+    refetchInterval: (q) => (q.state.data?.today?.clock_in_at ? 300_000 : 20_000),
     refetchIntervalInBackground: true,
     retry: 2,
     retryDelay: 2000,
   });
-  useEffect(() => {
-    const refresh = () => { void client.invalidateQueries({ queryKey: ["office-attendance", memberId] }); };
-    window.addEventListener("online", refresh);
-    return () => window.removeEventListener("online", refresh);
-  }, [client, memberId]);
   const checkout = useMutation({
     mutationFn: async () => {
-      const { proof, diagnostic } = await getOfficeProof(challenge, "out");
-      if (!proof) throw new Error(diagnostic ?? "Network verification failed.");
+      const { proof, problem } = await getOfficeProof(challenge, "out");
+      if (proof === null) throw new Error(problem);
       const result = await clock({ data: { action: "out", proof } });
-      if (result.network !== "verified" || !result.today?.clock_out_at) throw new Error("Clock out not recorded. Connect to the registered office network and retry.");
-      return result;
+      if (result.network !== "verified")
+        throw new Error("Clock out was not recorded. Connect to the office Wi-Fi, then try again.");
+      if (!result.today?.clock_out_at)
+        throw new Error("Clock out was not recorded because there is no clock in for today.");
+      return { ...result, problem: null };
     },
     onSuccess: async (data) => {
       client.setQueryData(key, data);
       await client.invalidateQueries({ queryKey: ["workspace-mvp", "member", "attendance"] });
     },
   });
-  const today = query.data?.today;
-  const network = query.data?.network;
-  const inAt = today?.clock_in_at;
-  const outAt = today?.clock_out_at;
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
-  const todayDate = indiaAttendanceDate(now);
-  const displayRecord = today && { ...today, date: todayDate };
+  const data = query.data;
+  const today = data?.today;
+  const inAt = today?.clock_in_at;
+  const outAt = today?.clock_out_at;
+  const onOfficeWifi = data?.network === "verified";
   useEffect(() => {
     if (inAt) {
       void client.invalidateQueries({ queryKey: ["workspace-mvp", "member", "attendance"] });
       void client.invalidateQueries({ queryKey: ["daily-member-work"] });
     }
   }, [client, inAt, outAt]);
+
+  const todayDate = indiaAttendanceDate(now);
+  const status = today && effectiveAttendanceStatus({ ...today, date: todayDate }, todayDate, now);
+  const headline = outAt
+    ? "Day complete"
+    : inAt
+      ? "You're clocked in"
+      : status && !["present", "late"].includes(status)
+        ? `Marked as ${status.replaceAll("_", " ")}`
+        : "Not clocked in yet";
+  const guidance = !data
+    ? null
+    : data.network === "not_configured"
+      ? "No office Wi-Fi is connected yet. Use the Office Wi-Fi panel, or ask anyone at the office to connect it."
+      : onOfficeWifi
+        ? null
+        : (data.problem ??
+          (data.proof === "rejected"
+            ? "The Wi-Fi check expired. Check again, or sign out and sign in."
+            : inAt && !outAt
+              ? "You are away from the office Wi-Fi. Reconnect to it before you clock out."
+              : inAt
+                ? null
+                : "This device is not on the office Wi-Fi. Connect to it and you will be clocked in automatically."));
+
   return (
-    <section className="space-y-3 rounded-2xl border bg-card p-5">
-      <h2 className="flex items-center gap-2 text-xl font-semibold">
-        <Wifi aria-hidden="true" className="size-5 text-primary" /> My attendance today
-      </h2>
-      {query.isError && <p role="alert" className="text-sm text-destructive">Attendance connection interrupted. Retrying automatically.</p>}
-      {network === "off_network" && !inAt && <p className="text-sm text-muted-foreground">Automatic clock in requires the registered office connection.</p>}
-      {today && (
-        <p className="text-sm">
-          <span className="font-semibold capitalize">{effectiveAttendanceStatus(displayRecord!, todayDate, now).replaceAll("_", " ")}</span>
-          {displayRecord && missingAttendanceClockOut(displayRecord, todayDate, now) && " · Missing Clock Out"}
-          {today.clock_in_at && ` · In ${attendanceTime(today.clock_in_at)}`}
-          {today.clock_out_at && ` · Out ${attendanceTime(today.clock_out_at)}`}
+    <section className="workspace-panel min-w-0 space-y-4" aria-label="My attendance today">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-sm text-muted-foreground">My attendance today</p>
+          <h2 className="mt-1 text-2xl font-semibold">
+            {query.isPending ? "Checking your Wi-Fi…" : data ? headline : "Attendance unavailable"}
+          </h2>
+        </div>
+        {data && (
+          <span
+            role="status"
+            className={onOfficeWifi ? "status-pill is-good" : "status-pill is-warn"}
+          >
+            {onOfficeWifi ? <Wifi className="size-3.5" /> : <WifiOff className="size-3.5" />}
+            {onOfficeWifi ? "On office Wi-Fi" : "Not on office Wi-Fi"}
+          </span>
+        )}
+      </div>
+      <dl className="clock-row">
+        <div>
+          <dt>Clock in</dt>
+          <dd>{inAt ? shortTime.format(new Date(inAt)) : "–"}</dd>
+        </div>
+        <div>
+          <dt>Clock out</dt>
+          <dd>{outAt ? shortTime.format(new Date(outAt)) : "–"}</dd>
+        </div>
+        <div>
+          <dt>Time at work</dt>
+          <dd>{inAt ? worked(inAt, outAt ? new Date(outAt) : now) : "–"}</dd>
+        </div>
+      </dl>
+      {query.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          Attendance could not be loaded: {text(query.error)} It will keep retrying.
         </p>
       )}
-      {!inAt && <p className="text-sm">Clock In: automatic on office Wi-Fi, when signed in.</p>}
+      {guidance && <p className="text-sm leading-relaxed text-muted-foreground">{guidance}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={query.isFetching || network !== "verified"}
-          onClick={() => void query.refetch()}
-        >
-          {query.isFetching ? "Checking connection…" : "Refresh office connection"}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!inAt || !!outAt || checkout.isPending}
-          onClick={() => checkout.mutate()}
-        >
-          {checkout.isPending ? "Recording…" : "Clock out"}
-        </Button>
+        {inAt && !outAt && (
+          <Button
+            type="button"
+            disabled={checkout.isPending || (!!data && !onOfficeWifi)}
+            onClick={() => checkout.mutate()}
+          >
+            {checkout.isPending ? "Clocking out…" : "Clock out"}
+          </Button>
+        )}
+        {!outAt && (
+          <Button
+            type="button"
+            variant={inAt ? "outline" : "default"}
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            {query.isFetching ? "Checking Wi-Fi…" : inAt ? "Check Wi-Fi" : "Check Wi-Fi and clock in"}
+          </Button>
+        )}
       </div>
-      {query.isError && (
-        <Button variant="outline" onClick={() => void query.refetch()}>
-          Retry
-        </Button>
-      )}
       {checkout.isError && (
         <p role="alert" className="text-sm text-destructive">
-          {checkout.error instanceof Error ? checkout.error.message : "Could not clock out. Please retry."}
+          {text(checkout.error)}
         </p>
       )}
     </section>
-  );
-}
-
-const networkDiagnosticLabels = {
-  "NET-CONTEXT": "The attendance server did not receive request context.",
-  "NET-WORKER-HOP":
-    "The request was forwarded by another worker. This app does not trust that route for attendance.",
-  "NET-EDGE-METADATA": "The request did not include trusted Cloudflare edge metadata.",
-  "NET-IP-MISSING": "The trusted request did not include a visitor IP header.",
-  "NET-IP-INVALID": "The visitor IP header could not be read as a single IP address.",
-  "NET-OK": "The server received a trusted network address.",
-  "NET-PROOF-REQUIRED": "Could not verify this connection through Cloudflare. Use the published app on office Wi-Fi.",
-  "NET-PROOF-INVALID": "The network proof was invalid or expired. Recheck the network.",
-} as const;
-
-export function OfficeNetworkSetup({ founderId }: { founderId: string }) {
-  const [proofDiagnostic, setProofDiagnostic] = useState<string | null>(null);
-  const setup = useServerFn(configureOfficeNetwork);
-  const challenge = useServerFn(createOfficeChallenge);
-  const client = useQueryClient();
-  const networkKey = ["office-attendance-setup", founderId];
-  const network = useQuery({
-    queryKey: networkKey,
-    queryFn: async () => {
-      const result = await getOfficeProof(challenge, "status");
-      setProofDiagnostic(result.diagnostic);
-      return setup({ data: { enroll: false, proof: result.proof } });
-    },
-    refetchOnReconnect: "always",
-    refetchOnWindowFocus: "always",
-    refetchInterval: 30_000,
-    retry: 2,
-  });
-  const enroll = useMutation({
-    mutationFn: async () => {
-      const result = await getOfficeProof(challenge, "enroll");
-      setProofDiagnostic(result.diagnostic);
-      return setup({ data: { enroll: true, proof: result.proof } });
-    },
-    onSuccess: (data) => {
-      client.setQueryData(networkKey, data);
-      void client.invalidateQueries({ queryKey: ["office-attendance"] });
-    },
-  });
-  return (
-      <section className="rounded-2xl border bg-card p-5 text-sm">
-        <h2 className="text-xl font-semibold">Office network setup</h2>
-        <div className="space-y-2 py-2">
-          <p className="text-muted-foreground">
-            Before registering or replacing, connect to Airtel_bhav_0430 and turn off VPN.
-            This saves the shared network's public IP, not its Wi-Fi name. Founder and team
-            members can replace it only after fresh Cloudflare verification from the current
-            office internet connection.
-          </p>
-          {network.data && network.data.network !== "not_configured" && network.data.network !== "verified" && (
-            <p className="text-muted-foreground">Office network remains registered. This device is not currently verified; team attendance works independently.</p>
-          )}
-          {network.data?.network === "verified" && (
-            <p role="status" className="font-semibold">
-              Registered network ? Verified
-            </p>
-          )}
-          {network.data?.canEnroll === false && network.data?.network !== "verified" && (
-            <p className="text-muted-foreground">
-              This request could not be verified for attendance. See the diagnostic below.
-            </p>
-          )}
-          {network.data?.canEnroll && (
-            <Button
-  size="sm"
-  variant="outline"
-  disabled={network.isFetching || enroll.isPending}
-  onClick={() => {
-    const replacing = network.data?.network !== "not_configured";
-    const message = replacing
-      ? "Replace the shared office network? Connect to office Wi-Fi and turn off VPN first."
-      : "Register this connection as the shared office network? Connect to office Wi-Fi and turn off VPN first.";
-
-    if (window.confirm(message)) {
-      enroll.mutate();
-    }
-  }}
->
-  {network.data?.network === "not_configured"
-    ? "Register current network"
-    : "Replace Registered Network"}
-</Button>
-                      )}
-          <div className="space-y-2 rounded-md bg-secondary/60 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-medium">Network diagnostics</h3>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={network.isFetching || enroll.isPending}
-                onClick={() => void network.refetch()}
-              >
-                {network.isFetching ? "Checking…" : "Recheck network"}
-              </Button>
-            </div>
-            {network.data && (
-              <p role="status" className="break-words text-sm text-muted-foreground">
-                <strong className="font-mono text-foreground">
-                  {network.data.diagnostic.code}
-                </strong>
-                {" · "}
-                {networkDiagnosticLabels[network.data.diagnostic.code]}
-              </p>
-            )}
-            {proofDiagnostic && (
-              <p role="alert" className="break-words text-sm text-destructive">
-                Browser proof diagnostic: {proofDiagnostic}
-              </p>
-            )}
-            {network.data?.diagnostic.code === "NET-PROOF-INVALID" && !proofDiagnostic && (
-              <p className="text-xs text-muted-foreground">
-                Cloudflare returned a proof, but the attendance server rejected it. Verify that
-                OFFICE_VERIFIER_KEY matches on the Worker and the application server, and sign in again.
-              </p>
-            )}
-            {network.data && "edgeMetadata" in network.data.diagnostic && (
-              <p className="text-xs text-muted-foreground">
-                Edge metadata: {network.data.diagnostic.edgeMetadata ? "present" : "missing"}
-                {" · "}Worker forwarding: {(network.data.diagnostic as { forwardedByWorker?: unknown }).forwardedByWorker ? "yes" : "no"}
-                {" · "}Visitor IP header: {String((network.data.diagnostic as { visitorHeader?: unknown }).visitorHeader ?? "none")}
-              </p>
-            )}
-          </div>
-          {(network.isError || enroll.isError) && (
-            <p role="alert" className="text-destructive">
-              Could not configure the network.
-            </p>
-          )}
-        </div>
-      </section>
   );
 }
 
@@ -297,7 +191,7 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
     retry: false,
   });
   return (
-    <section className="space-y-3 rounded-2xl border bg-card p-5">
+    <section className="space-y-3 workspace-panel">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-semibold">Team attendance overview</h2>
         <Button asChild variant="outline" size="sm">
@@ -362,9 +256,9 @@ export function FounderAttendance({ founderId }: { founderId: string }) {
             ))}
           </div>
           {unmarked > 0 && <p className="text-xs text-muted-foreground">
-            {unmarked} member(s) have no attendance recorded for this date; not counted as absent on ongoing days or Sundays.
+            No attendance recorded yet: {unmarked}. Today and Sundays are not counted as absent.
           </p>}
-          <p className="text-xs text-muted-foreground">From 10:00 PM IST on the attendance date, missing Clock Out appears under Leave (Missing Clock Out). This is a calculated classification; original time records are preserved. Founder can correct times in Attendance history.</p>
+          <p className="text-xs text-muted-foreground">After midnight, a day with no clock out is listed under Leave. The recorded times are kept, and you can correct them in Attendance history.</p>
         </>;
       })()}
     </section>

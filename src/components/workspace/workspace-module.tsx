@@ -45,6 +45,7 @@ import { moduleMeta } from "./module-meta";
 import { useWorkspaceRole } from "./workspace-role";
 import { ClientDetails } from "./client-details";
 import { OfficeAttendance } from "./office-attendance";
+import { OfficeNetwork } from "./office-network";
 import { AttendanceTimeEditor } from "./attendance-time-editor";
 import { DeleteRecordButton } from "./delete-record-button";
 import { DepartmentSalesReport, MyDailyPlanHistory } from "./daily-work-and-leave";
@@ -331,9 +332,8 @@ export function WorkspaceModule({ module }: { module: Module }) {
     <div className="module-page mx-auto w-full max-w-[1440px] space-y-5 px-4 py-5 sm:px-6 xl:px-8 xl:py-7">
       <header className="module-hero">
         <div className="relative z-10 min-w-0">
-          <p className="flex items-center gap-1 text-xs font-medium text-muted-foreground"><Link to="/" className="hover:text-primary">Workspace</Link><ChevronRight className="size-3"/>{meta.label}</p>
-          <div className="mt-4 flex items-center gap-3"><span className="module-hero-icon"><meta.icon className="size-6"/></span><div><p className="eyebrow text-primary">{role==="founder"?"Agency operations":"My workspace"}</p><h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-4xl">{meta.label}</h1></div></div>
-          <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground">{meta.description}</p>
+          <h1 className="text-3xl font-semibold sm:text-4xl">{meta.label}</h1>
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">{meta.description}</p>
         </div>
         {canCreate && <Button className="relative z-10 min-h-11 w-full sm:w-auto" aria-expanded={open} onClick={()=>{add.reset();setValidation("");setPlannedFestival(null);setDefaultAssignee("");setOpen(!open);}}><Plus className="size-4"/>{open?"Close form":actions[module]}</Button>}
       </header>
@@ -344,7 +344,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
           onSubmit={submit}
           className="workspace-panel module-create space-y-5"
         >
-          <div className="border-b pb-3"><p className="eyebrow text-primary">New record</p><h2 className="mt-1 text-xl font-semibold">{actions[module]}</h2><p className="mt-1 text-xs text-muted-foreground">Enter the information below and save to your workspace.</p></div>
+          <div className="border-b pb-3"><h2 className="mt-1 text-xl font-semibold">{actions[module]}</h2><p className="mt-1 text-xs text-muted-foreground">Enter the information below and save to your workspace.</p></div>
           {plannedFestival && (
             <p className="text-sm text-muted-foreground">
               Planning for {plannedFestival.name}. Pick a client and adjust the post date if needed.
@@ -370,22 +370,16 @@ export function WorkspaceModule({ module }: { module: Module }) {
         </p>
       )}
 
-      {module === "attendance" && role === "member" && <OfficeAttendance memberId={user.id} />}
+      {module === "attendance" && (
+        <div className={role === "member" ? "grid items-start gap-5 xl:grid-cols-2" : ""}>
+          {role === "member" && <OfficeAttendance memberId={user.id} />}
+          <OfficeNetwork userId={user.id} />
+        </div>
+      )}
       {change.isError && (
         <p role="alert" className="text-sm text-destructive">
           {message(change.error)}
         </p>
-      )}
-      {module === "attendance" && (
-        <section className="min-w-0 rounded-xl border bg-card px-4 py-3">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Today · Office attendance</p>
-          <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <h2 className="text-lg font-semibold">{attendanceNow ? format(attendanceNow, "EEEE, dd MMMM yyyy") : "Today's date"}</h2>
-            <time className="text-base font-semibold tabular-nums text-primary" dateTime={attendanceNow?.toISOString()}>
-              {attendanceNow ? format(attendanceNow, "hh:mm:ss a") : "--:--:--"}
-            </time>
-          </div>
-        </section>
       )}
       {module === "attendance" && data && (() => {
         const today = indiaAttendanceDate(attendanceNow ?? new Date());
@@ -396,7 +390,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
           { key: "leave", title: "On Leave", items: records.filter((item) => effectiveAttendanceStatus(item, today) === "leave") },
         ];
         return (
-          <section className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
+          <section className="min-w-0 space-y-3 workspace-panel">
             <h2 className="text-lg font-semibold">Today's attendance summary</h2>
             <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
               {groups.map((group) => (
@@ -428,7 +422,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
         );
       })()}
       {(module === "calendar" || module === "attendance") && (
-        <div className="space-y-3 rounded-xl border bg-card p-3">
+        <div className="space-y-3 workspace-panel">
           <div className="flex items-center justify-between gap-2">
             <Button
               variant="outline"
@@ -487,7 +481,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
         </p>
       )}
       {query.isError && (
-        <div role="alert" className="rounded-xl border bg-card p-4">
+        <div role="alert" className="workspace-panel">
           <p className="text-destructive">{message(query.error)}</p>
           <Button className="mt-3" variant="outline" onClick={() => void query.refetch()}>
             Try again
@@ -495,7 +489,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
         </div>
       )}
       {data && module === "attendance" && (
-        <section className="space-y-3 rounded-xl border bg-card p-4">
+        <section className="space-y-3 workspace-panel">
           <h2 className="text-lg font-semibold">Attendance calendar</h2>
           <div className="grid grid-cols-7 gap-1 text-center text-xs sm:gap-2">
             {(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const).map((day) => (
@@ -554,7 +548,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
       )}
       {data && module === "pipeline" && <DepartmentSalesReport founder={data.role === "founder"} />}
       {data && module === "pipeline" && (
-        <section className="space-y-3 rounded-xl border bg-card p-4">
+        <section className="space-y-3 workspace-panel">
           <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Priority clients</h2><span className="rounded-md bg-muted px-2 py-1 text-xs">{visibleItems.length} records</span></div>
           <p className="text-sm text-muted-foreground">Track important prospects, owners and follow-up dates.</p>
           <div className="module-toolbar"><div className="relative flex-1"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"/><Input aria-label="Search priority clients" className="pl-9" value={clientSearch} onChange={e=>setClientSearch(e.target.value)} placeholder="Find a prospect or follow-up date…"/></div></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -604,7 +598,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
       )}
       {data && ["clients","shoots","team"].includes(module) && (
         <section className="workspace-panel space-y-3">
-          <div className="flex items-center justify-between gap-2"><div><p className="eyebrow text-primary">Directory</p><h2 className="mt-1 text-xl font-semibold">{module==="clients"?"Client portfolio":module==="shoots"?"Production schedule":"Access directory"}</h2></div><span className="text-xs text-muted-foreground">{visibleItems.length} of {data.items.length} records</span></div>
+          <div className="flex items-center justify-between gap-2"><div><h2 className="mt-1 text-xl font-semibold">{module==="clients"?"Client portfolio":module==="shoots"?"Production schedule":"Access directory"}</h2></div><span className="text-xs text-muted-foreground">{visibleItems.length} of {data.items.length} records</span></div>
           <div className="module-toolbar"><div className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"/><Input aria-label={`Search ${meta.label}`} className="pl-9" type="search" value={clientSearch} onChange={e=>setClientSearch(e.target.value)} placeholder="Search name, date or information…"/></div>
             {module!=="team"&&<select className="min-h-10 rounded-md border bg-background px-3 text-sm" value={filter} onChange={e=>setFilter(e.target.value)} aria-label="Filter records"><option value="">All statuses</option>{choices[module].map(value=><option key={value} value={value}>{label(value)}</option>)}</select>}
             <div className="flex gap-1 rounded-lg border bg-background p-1"><Button variant={layout==="grid"?"secondary":"ghost"} size="icon" aria-label="Grid view" aria-pressed={layout==="grid"} onClick={()=>setLayout("grid")}><LayoutGrid className="size-4"/></Button><Button variant={layout==="list"?"secondary":"ghost"} size="icon" aria-label="List view" aria-pressed={layout==="list"} onClick={()=>setLayout("list")}><List className="size-4"/></Button></div>

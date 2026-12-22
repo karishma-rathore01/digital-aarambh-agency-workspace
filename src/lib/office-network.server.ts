@@ -87,3 +87,22 @@ export function officeNetworkStatus(registeredIp?: string | null) {
     ? ("verified" as const)
     : ("off_network" as const);
 }
+
+const privateIpv4 = [
+  /^0\./,
+  /^10\./,
+  /^127\./,
+  /^169\.254\./,
+  /^192\.168\./,
+  /^172\.(1[6-9]|2\d|3[01])\./,
+  /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./,
+  /^(22[4-9]|2[3-5]\d)\./,
+];
+
+/** Accepts only an internet-facing address. A router address such as 192.168.1.1 is not one. */
+export function publicOfficeAddress(input: string): string | undefined {
+  const ip = normalize(input.trim().replace(/\/64$/, ""));
+  if (!ip) return undefined;
+  if (isIP(ip) === 4) return privateIpv4.some((range) => range.test(ip)) ? undefined : ip;
+  return /^[23][0-9a-f]{3}:/.test(ip) ? officeNetworkFingerprint(ip) : undefined;
+}

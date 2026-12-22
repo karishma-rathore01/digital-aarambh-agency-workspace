@@ -61,7 +61,7 @@ function TaskRecord({ item, data }: { item: Item; data: WorkspaceView }) {
       </div>
       <div className="task-detail-box">
         <div className="flex items-center justify-between gap-2">
-          <p className="eyebrow text-muted-foreground">Task details</p>
+          <p className="text-xs font-semibold text-muted-foreground">Task details</p>
           {data.role === "founder" && !editing && (
             <Button
               variant="ghost"
@@ -249,7 +249,6 @@ export function TaskDirectory({
       <div className="workspace-panel min-w-0 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="eyebrow text-primary">Assignment register</p>
             <h2 className="mt-1 text-xl font-semibold">{selected.name}</h2>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -319,7 +318,7 @@ export function TaskDirectory({
         {tasks.length ? (
           <div className="overflow-x-auto rounded-xl border">
             <table className="w-full min-w-[760px] border-collapse text-left text-sm">
-              <thead className="bg-muted/60 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <thead className="bg-muted/60 text-xs font-semibold text-muted-foreground">
                 <tr>
                   <th className="px-3 py-3">Posted</th>
                   <th className="px-3 py-3">Work to do</th>
@@ -342,7 +341,7 @@ export function TaskDirectory({
                     </td>
                     <td className="px-3 py-3">{data.clients.find((c) => c.id === item.client_id)?.name ?? "General"}</td>
                     <td className="whitespace-nowrap px-3 py-3">{item.date ? new Intl.DateTimeFormat("en-IN", {day:"2-digit", month:"short", year:"numeric", timeZone:"Asia/Kolkata"}).format(new Date(`${item.date}T12:00:00+05:30`)) : "—"}</td>
-                    <td className="px-3 py-3"><span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${taskStatus(item) === "done" ? "bg-success/10 text-success" : "bg-amber-500/10 text-amber-700 dark:text-amber-300"}`}>{taskStatus(item) === "done" ? "Completed" : "Pending"}</span></td>
+                    <td className="px-3 py-3"><span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${taskStatus(item) === "done" ? "bg-success/10 text-success" : "bg-warning/20 text-foreground"}`}>{taskStatus(item) === "done" ? "Completed" : "Pending"}</span></td>
                     <td className="px-3 py-3"><TaskCompletion item={item} role={data.role}/></td>
                   </tr>
                 ))}
