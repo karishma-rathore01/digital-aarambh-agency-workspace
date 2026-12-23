@@ -134,6 +134,22 @@ async function assignedClients(id: string): Promise<Choice[]> {
   return data.map((row) => ({ id: row.id, name: row.business_name }));
 }
 
+/** Every client that is not archived. Tasks offer this list to the Founder and all members. */
+async function openClients(): Promise<Choice[]> {
+  const { data, error } = await db().from("clients")
+    .select("id,business_name").neq("status", "archived").order("business_name");
+  if (error) failed("load clients");
+  return data.map((row) => ({ id: row.id, name: row.business_name }));
+}
+
+async function validateOpenClients(clientIds: string[]) {
+  if (!clientIds.length) return;
+  const { data, error } = await db().from("clients")
+    .select("id").in("id", clientIds).neq("status", "archived");
+  if (error) failed("verify task clients");
+  if (data.length !== clientIds.length) throw new Error("A selected client is no longer available.");
+}
+
 async function activeClients(): Promise<Choice[]> {
   const {data,error} = await db().from("clients").select("id,business_name").eq("status","active").order("business_name");
   if (error) failed("load active clients");
@@ -313,7 +329,7 @@ export async function listItems(
     if (isTask) {
       const taskIds = await memberAssignments("workspace_task_assignees", ctx.userId);
       if (!taskIds.length) {
-        view.clients = await assignedClients(ctx.userId);
+        view.clients = await openClients();
         return view;
       }
       query = query.in("id", taskIds);
@@ -373,10 +389,10 @@ export async function listItems(
       if (clientError) failed("load assigned client names");
       view.clients = clients.map((row): Choice => ({ id: row.id, name: row.business_name }));
     }
-    const owned = module === "calendar" ? await activeClients() : await assignedClients(ctx.userId);
+    const owned = module === "calendar" ? await activeClients() : await openClients();
     view.clients = [
       ...new Map([...view.clients, ...owned].map((entry) => [entry.id, entry])).values(),
-    ];
+    ].sort((a, b) => a.name.localeCompare(b.name));
   }
   return view;
 }
@@ -427,7 +443,7 @@ export async function createItem(ctx: PinContext, input: CreateItem) {
     if (input.titles.length * Math.max(clientIds.length, 1) > 100)
       throw new Error("Create a maximum of 100 tasks at a time (task lines × selected clients).");
     if (role === "member") {
-      for (const clientId of clientIds) await validateAssignedClient(ctx.userId, clientId);
+      await validateOpenClients(clientIds);
     } else {
       // All selected client IDs must exist; never create tasks with invalid references.
       for (const clientId of clientIds) {

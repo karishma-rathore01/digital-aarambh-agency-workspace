@@ -282,6 +282,14 @@ describe("workspace server authorization", () => {
       if (table === "workspace_tasks") return { select: vi.fn().mockReturnThis() };
       if (table === "workspace_task_assignees") return taskAssignments;
       if (table === "workspace_client_assignees") return ownedClients;
+      // Every member may choose any open client for a task.
+      if (table === "clients") {
+        const q = {
+          select: () => q, neq: () => q,
+          order: async () => ({ data: [], error: null }),
+        };
+        return q;
+      }
       throw new Error(`Unexpected table: ${table}`);
     });
     expect(await listItems(ctx("member"), "tasks")).toMatchObject({ role: "member", items: [] });
