@@ -8,7 +8,7 @@ vi.mock("@/lib/workspace-mvp.functions", () => ({
   saveWorkspaceTaskDetails: api.save,
   updateWorkspaceItem: api.update,
 }));
-vi.mock("@/components/workspace/delete-record-button", () => ({ DeleteRecordButton: () => null }));
+vi.mock("@/components/workspace/delete-record-button", () => ({ DeleteRecordButton: ({ name }: { name: string }) => <button>{`Delete ${name}`}</button> }));
 import { TaskDirectory } from "@/components/workspace/task-directory";
 const data: WorkspaceView = {
   role: "founder",
@@ -120,5 +120,23 @@ describe("Task assignment register", () => {
     expect(view.getByRole("textbox", { name: "Task instructions" })).toHaveValue(
       "New instructions",
     );
+  });
+  it("shows delete beside every task for the Founder", () => {
+    mount();
+    for (const title of ["Design poster", "Review content", "Edit reel"])
+      expect(row(title).getByRole("button", { name: `Delete ${title}` })).toBeInTheDocument();
+  });
+  it("lets a member delete only a task that is theirs alone", () => {
+    const [first] = data.items;
+    mount({
+      ...data,
+      role: "member",
+      items: [
+        { ...first!, id: "own", title: "My own task", assignee_ids: ["alice"] },
+        { ...first!, id: "shared", title: "Shared task", assignee_ids: ["alice", "bob"] },
+      ],
+    });
+    expect(row("My own task").getByRole("button", { name: "Delete My own task" })).toBeInTheDocument();
+    expect(row("Shared task").queryByRole("button", { name: /Delete/ })).not.toBeInTheDocument();
   });
 });

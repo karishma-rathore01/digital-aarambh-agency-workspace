@@ -312,7 +312,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
             </select>
           </div>
         )}
-        {isFounder && module !== "attendance" && module !== "team-work" && (
+        {(isFounder || module === "calendar") && module !== "attendance" && module !== "team-work" && (
           <div className="mt-3">
             <DeleteRecordButton module={module} id={item.id} name={item.title} />
           </div>
@@ -852,6 +852,8 @@ function Month({
   onPlan: ((festival: Festival) => void) | undefined;
   renderItem: (item: Item) => ReactNode;
 }) {
+  const [view, setView] = useState<"calendar" | "list">("calendar");
+  const [picked, setPicked] = useState("");
   const offset = (month.getDay() + 6) % 7;
   const length = endOfMonth(month).getDate();
   const today = format(new Date(), "yyyy-MM-dd");
@@ -868,6 +870,12 @@ function Month({
     };
   });
   const agenda = days.filter((day) => day.items.length || day.festivals.length);
+  // Changing month drops a day picked in another month.
+  const selected =
+    days.find((day) => day.date === picked) ??
+    days.find((day) => day.date === today) ??
+    agenda[0] ??
+    days[0]!;
   const contents = (day: (typeof days)[number]) => (
     <>
       {day.festivals.map((festival) => (
@@ -900,7 +908,72 @@ function Month({
   );
   return (
     <div className="@container min-w-0">
-      <section aria-label="Calendar agenda" className="space-y-3 @min-[59rem]:hidden">
+      <div className="space-y-3 @min-[59rem]:hidden">
+        <div role="group" aria-label="Calendar layout" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+          {(["calendar", "list"] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={view === option}
+              onClick={() => setView(option)}
+              className={`min-h-11 rounded-md text-sm font-semibold ${view === option ? "bg-card text-primary shadow-sm" : "text-muted-foreground"}`}
+            >
+              {option === "calendar" ? "Calendar" : "List"}
+            </button>
+          ))}
+        </div>
+        {view === "calendar" ? (
+          <>
+            <section aria-label="Calendar month" className="overflow-hidden rounded-xl border bg-card p-2">
+              <div className="grid grid-cols-7 gap-1">
+                {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((weekday) => (
+                  <span key={weekday} className="py-1 text-center text-xs font-semibold text-muted-foreground">
+                    {weekday}
+                  </span>
+                ))}
+                {Array.from({ length: offset }, (_, index) => (
+                  <span key={`blank-${index}`} aria-hidden />
+                ))}
+                {days.map((day) => {
+                  const active = day.date === selected.date;
+                  return (
+                    <button
+                      key={day.date}
+                      type="button"
+                      aria-pressed={active}
+                      aria-current={day.date === today ? "date" : undefined}
+                      aria-label={`${day.label}, ${day.items.length} planned${day.festivals.length ? `, ${day.festivals.map((festival) => festival.name).join(", ")}` : ""}`}
+                      onClick={() => setPicked(day.date)}
+                      className={`flex min-h-13 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg border text-sm font-semibold focus-visible:ring-2 focus-visible:ring-ring ${active ? "border-primary bg-primary text-primary-foreground" : day.date === today ? "border-primary text-primary" : "border-transparent"}`}
+                    >
+                      {day.number}
+                      <span className="flex h-4 items-center gap-0.5" aria-hidden="true">
+                        {day.items.length > 0 && (
+                          <span className={`min-w-4 rounded-full px-1 text-[11px] leading-4 ${active ? "bg-primary-foreground text-primary" : "bg-primary/15 text-primary"}`}>
+                            {day.items.length}
+                          </span>
+                        )}
+                        {day.festivals.length > 0 && <Sparkles className="size-3" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+            <section aria-label={`Plan for ${selected.label}`} className="rounded-xl border bg-secondary/45 p-3 sm:p-4">
+              <h3 className="mb-2 text-sm font-semibold">
+                {selected.label}
+                {selected.date === today && <span className="ml-2 text-primary">Today</span>}
+              </h3>
+              {selected.items.length || selected.festivals.length ? (
+                <div className="grid gap-2 sm:grid-cols-2">{contents(selected)}</div>
+              ) : (
+                <p className="text-sm text-muted-foreground">Nothing planned for this day.</p>
+              )}
+            </section>
+          </>
+        ) : (
+      <section aria-label="Calendar agenda" className="space-y-3">
         {agenda.length ? (
           agenda.map((day) => (
             <section key={day.date} className="rounded-xl border bg-secondary/45 p-3 sm:p-4">
@@ -917,6 +990,8 @@ function Month({
           </p>
         )}
       </section>
+        )}
+      </div>
       <section
         aria-label="Calendar month grid"
         className="hidden overflow-hidden rounded-2xl border bg-card @min-[59rem]:block"

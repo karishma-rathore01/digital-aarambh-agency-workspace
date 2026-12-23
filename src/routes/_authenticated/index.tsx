@@ -12,6 +12,7 @@ import {
   FounderDailyPlans,
   MyRoleAndDepartment,
   DepartmentSalesReport,
+  useSalesAccess,
 } from "@/components/workspace/daily-work-and-leave";
 import { useWorkspaceRole } from "@/components/workspace/workspace-role";
 import { isShared, modules } from "@/lib/workspace-mvp";
@@ -28,6 +29,9 @@ function Index() {
   const founder = role === "founder";
   const { user } = getRouteApi("/_authenticated").useRouteContext();
   const profile = useAccountProfile();
+  const sales = useSalesAccess();
+  // Members outside sales have no reports, so they do not get an empty tab.
+  const showReports = founder || sales.allowed;
   const [tab, setTab] = useState("overview");
   const firstName = profile.data?.fullName?.trim().split(/\s+/)[0];
   const today = new Intl.DateTimeFormat("en-IN", {
@@ -60,6 +64,15 @@ function Index() {
             >
               {founder ? "Team and office Wi-Fi" : "My day"}
             </button>
+            {!founder && showReports && (
+              <button
+                type="button"
+                className="workspace-hero-secondary"
+                onClick={() => setTab("reports")}
+              >
+                Sales report
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -74,7 +87,9 @@ function Index() {
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="people">{founder ? "People" : "My day"}</TabsTrigger>
           <TabsTrigger value="inbox">Inbox and leave</TabsTrigger>
-          <TabsTrigger value="reports">Reports</TabsTrigger>
+          {showReports && (
+            <TabsTrigger value="reports">{founder ? "Reports" : "Sales"}</TabsTrigger>
+          )}
         </TabsList>
         <TabsContent value="overview" className="workspace-tab-content">
           <CommandCenter />
@@ -121,6 +136,19 @@ function Index() {
           {founder ? <FounderInbox /> : <SubmitToFounder />}
         </TabsContent>
         <TabsContent value="reports" className="workspace-tab-content">
+          {!founder && (
+            <div className="workspace-panel flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold">Priority clients</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Add prospects and keep their follow-up dates.
+                </p>
+              </div>
+              <Link to="/ops/$module" params={{ module: "pipeline" }} className="workspace-link-button">
+                Open sales
+              </Link>
+            </div>
+          )}
           {role !== null && <DepartmentSalesReport founder={founder} />}
           {founder && <TeamWorkDashboard />}
         </TabsContent>

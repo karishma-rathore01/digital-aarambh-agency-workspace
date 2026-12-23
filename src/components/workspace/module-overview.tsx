@@ -121,7 +121,7 @@ export function ModuleOverview({
           <RefreshCw className={fetching ? "size-4 animate-spin" : "size-4"} /> Refresh
         </Button>
       </div>
-      <div className="metric-strip sm:grid-cols-3">
+      <div className="metric-strip module-strip grid-cols-3">
         {metrics[module].map((metric, i) => {
           const Icon = icons[i] ?? Layers3;
           return (

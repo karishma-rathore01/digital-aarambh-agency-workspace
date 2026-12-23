@@ -49,6 +49,7 @@ export function DeleteRecordButton({
       if (module === "urgent") {
         void client.invalidateQueries({ queryKey: ["workspace-mvp", "urgent"] });
       }
+      if (module === "tasks") void client.invalidateQueries({ queryKey: ["daily-member-work"] });
       // Other views can show references to the deleted client, task, or member.
       void client.invalidateQueries({ queryKey: ["workspace-mvp"] });
     },

@@ -1012,8 +1012,20 @@ export async function updateItem(ctx: PinContext, input: UpdateItem) {
 }
 
 export async function deleteWorkspaceRecord(ctx: PinContext, input: DeleteWorkspaceRecord) {
-  // A Founder with a verified PIN is the only person allowed to remove workspace records.
-  await roleFor(ctx, "team");
+  // Members can delete only their own tasks and content. Everything else needs a Founder with a PIN.
+  const role = await roleFor(
+    ctx,
+    input.module === "tasks" || input.module === "calendar" ? input.module : "team",
+  );
+  if (role === "member" && input.module === "tasks") {
+    const { data: owners, error } = await db().from("workspace_task_assignees")
+      .select("member_id").eq("task_id", input.id);
+    if (error) failed("check task assignment");
+    if (!owners.some((row) => row.member_id === ctx.userId))
+      throw new Error("This task is not assigned to you.");
+    if (owners.length > 1)
+      throw new Error("This task is shared with other people. Ask the Founder to delete it.");
+  }
   if (input.module === "team") {
     // Removing workspace access is not the same as deleting an authentication account.
     if (input.id === ctx.userId) throw new Error("You cannot remove your own Founder access.");
@@ -1042,6 +1054,7 @@ export async function deleteWorkspaceRecord(ctx: PinContext, input: DeleteWorksp
     : tables[input.module];
   let query = db().from(table).delete().eq("id", input.id);
   if (input.module === "shoots") query = query.eq("kind", "shoots");
+  if (role === "member" && input.module === "calendar") query = query.eq("assignee_id", ctx.userId);
   const { data, error } = await query.select("id").maybeSingle();
   if (error?.code === "23503")
     throw new Error("This record is linked to other data. Remove linked records first, or archive it instead.");

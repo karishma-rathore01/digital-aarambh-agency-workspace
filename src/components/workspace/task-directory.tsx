@@ -125,11 +125,6 @@ function TaskRecord({ item, data }: { item: Item; data: WorkspaceView }) {
           </p>
         )}
       </div>
-      {data.role === "founder" && (
-        <div className="flex justify-end">
-          <DeleteRecordButton module="tasks" id={item.id} name={item.title} compact />
-        </div>
-      )}
     </article>
   );
 }
@@ -149,7 +144,7 @@ function TaskCompletion({ item, role }: { item: Item; role: WorkspaceView["role"
     },
   });
   return <div className="flex flex-col items-start gap-1">
-    <Button type="button" size="sm" variant="outline" disabled={change.isPending}
+    <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={change.isPending}
       onClick={() => change.mutate()}>
       {change.isPending ? "Saving…" : nextStatus === "done" ? "Mark complete" : "Reopen"}
     </Button>
@@ -172,6 +167,10 @@ export function TaskDirectory({
   const [statusFilter, setStatusFilter] = useState<"all" | TaskStatus>("all");
   const belongs = (item: Item, id: string) =>
     item.assignee_ids?.includes(id) || (!item.assignee_ids?.length && item.assignee_id === id);
+  // Members can delete a task only when it is theirs alone; shared tasks stay with the Founder.
+  const canDelete = (item: Item) =>
+    data.role === "founder" ||
+    (item.assignee_ids?.length === 1 && item.assignee_ids[0] === userId);
   const people = data.role === "founder" ? data.people : [{ id: userId, name: "My assignments" }];
   const known = new Set(people.map((p) => p.id));
   const unassigned = (i: Item) =>
@@ -317,7 +316,7 @@ export function TaskDirectory({
         </div>
         {tasks.length ? (
           <div className="overflow-x-auto rounded-xl border">
-            <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+            <table className="task-table w-full border-collapse text-left text-sm">
               <thead className="bg-muted/60 text-xs font-semibold text-muted-foreground">
                 <tr>
                   <th className="px-3 py-3">Posted</th>
@@ -331,7 +330,7 @@ export function TaskDirectory({
               <tbody className="divide-y">
                 {tasks.map((item) => (
                   <tr key={item.id} className="align-top hover:bg-muted/20">
-                    <td className="whitespace-nowrap px-3 py-3 text-muted-foreground">{item.posted_at ? new Intl.DateTimeFormat("en-IN", {day:"2-digit", month:"short", year:"numeric", timeZone:"Asia/Kolkata"}).format(new Date(item.posted_at)) : "—"}</td>
+                    <td data-label="Posted" className="whitespace-nowrap px-3 py-3 text-muted-foreground">{item.posted_at ? new Intl.DateTimeFormat("en-IN", {day:"2-digit", month:"short", year:"numeric", timeZone:"Asia/Kolkata"}).format(new Date(item.posted_at)) : "—"}</td>
                     <td className="max-w-80 px-3 py-3">
                       <p className="font-medium break-words">{item.title}</p>
                       <details className="mt-1">
@@ -339,10 +338,15 @@ export function TaskDirectory({
                         <div className="mt-2 min-w-64"><TaskRecord item={item} data={data} /></div>
                       </details>
                     </td>
-                    <td className="px-3 py-3">{data.clients.find((c) => c.id === item.client_id)?.name ?? "General"}</td>
-                    <td className="whitespace-nowrap px-3 py-3">{item.date ? new Intl.DateTimeFormat("en-IN", {day:"2-digit", month:"short", year:"numeric", timeZone:"Asia/Kolkata"}).format(new Date(`${item.date}T12:00:00+05:30`)) : "—"}</td>
-                    <td className="px-3 py-3"><span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${taskStatus(item) === "done" ? "bg-success/10 text-success" : "bg-warning/20 text-foreground"}`}>{taskStatus(item) === "done" ? "Completed" : "Pending"}</span></td>
-                    <td className="px-3 py-3"><TaskCompletion item={item} role={data.role}/></td>
+                    <td data-label="Client" className="px-3 py-3">{data.clients.find((c) => c.id === item.client_id)?.name ?? "General"}</td>
+                    <td data-label="Due" className="whitespace-nowrap px-3 py-3">{item.date ? new Intl.DateTimeFormat("en-IN", {day:"2-digit", month:"short", year:"numeric", timeZone:"Asia/Kolkata"}).format(new Date(`${item.date}T12:00:00+05:30`)) : "—"}</td>
+                    <td data-label="Progress" className="px-3 py-3"><span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${taskStatus(item) === "done" ? "bg-success/10 text-success" : "bg-warning/20 text-foreground"}`}>{taskStatus(item) === "done" ? "Completed" : "Pending"}</span></td>
+                    <td className="px-3 py-3">
+                      <div className="flex flex-wrap items-start gap-2 md:flex-nowrap">
+                        <TaskCompletion item={item} role={data.role}/>
+                        {canDelete(item) && <DeleteRecordButton module="tasks" id={item.id} name={item.title} />}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>

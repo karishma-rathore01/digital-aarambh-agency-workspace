@@ -31,13 +31,32 @@ export function useMemberWork(enabled: boolean) {
     refetchInterval: 45_000, refetchOnWindowFocus: true, retry: false });
 }
 
-// Only Sales & Marketing members see the daily sales report. Founder retains
-// full reporting access; members without a department assignment do not see it.
+/** Lead members, team members and interns in Sales & Marketing all get the sales tools. */
+export function useSalesAccess() {
+  const role = useWorkspaceRole();
+  const query = useMemberWork(role === "member");
+  return {
+    query,
+    allowed: role === "founder" || query.data?.classification?.department === "sales_marketing",
+  };
+}
+
+// The server applies the same department check. Never fail silently: say why it is missing.
 export function DepartmentSalesReport({ founder }: { founder: boolean }) {
-  const query = useMemberWork(!founder);
+  const { query, allowed } = useSalesAccess();
   if (founder) return <SalesActivityTracker founder />;
-  if (query.data?.classification?.department !== "sales_marketing") return null;
-  return <SalesActivityTracker founder={false} />;
+  if (allowed) return <SalesActivityTracker founder={false} />;
+  return <section className="workspace-panel space-y-3" aria-label="Daily Sales Report">
+    <h2 className="text-lg font-semibold">Daily Sales Report</h2>
+    {query.isPending
+      ? <p role="status" className="text-sm text-muted-foreground">Loading your sales report…</p>
+      : query.isError
+        ? <>
+            <p role="alert" className="text-sm text-destructive">Your sales report could not be loaded.</p>
+            <Button type="button" variant="outline" onClick={()=>void query.refetch()}>Try again</Button>
+          </>
+        : <p className="text-sm text-muted-foreground">Daily sales reports are for Sales &amp; Marketing. If you work in sales, ask the Founder to set your department under People.</p>}
+  </section>;
 }
 
 export function TaskNotificationBell() {

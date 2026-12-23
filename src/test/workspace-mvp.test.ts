@@ -583,6 +583,45 @@ describe("Founder-only record deletion", () => {
     expect(deleteWorkspaceRecordSchema.safeParse({ module: "attendance", id }).success).toBe(true);
   });
 
+  const memberDelete = (owners: string[], found = true) => {
+    const query = {
+      delete: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: found ? { id } : null, error: null }),
+    };
+    api.from.mockImplementation((table: string) =>
+      table === "workspace_task_assignees"
+        ? { select: () => ({ eq: async () => ({ data: owners.map((member_id) => ({ member_id })), error: null }) }) }
+        : query);
+    return query;
+  };
+
+  it("lets a member delete a task that is assigned only to them", async () => {
+    const query = memberDelete(["my-account"]);
+    await deleteWorkspaceRecord(ctx("member"), { module: "tasks", id });
+    expect(query.delete).toHaveBeenCalledOnce();
+    expect(query.eq).toHaveBeenCalledWith("id", id);
+  });
+
+  it("never lets a member delete someone else's or a shared task", async () => {
+    for (const [owners, message] of [
+      [["someone"], "not assigned to you"],
+      [[], "not assigned to you"],
+      [["my-account", "someone"], "shared with other people"],
+    ] as const) {
+      const query = memberDelete([...owners]);
+      await expect(deleteWorkspaceRecord(ctx("member"), { module: "tasks", id })).rejects.toThrow(message);
+      expect(query.delete).not.toHaveBeenCalled();
+    }
+  });
+
+  it("limits a member's calendar delete to their own content", async () => {
+    const query = memberDelete([], false);
+    await expect(deleteWorkspaceRecord(ctx("member"), { module: "calendar", id })).rejects.toThrow("not found");
+    expect(query.eq).toHaveBeenCalledWith("assignee_id", "my-account");
+  });
+
   it("rejects member requests and Founders without PIN before contacting the table", async () => {
     await expect(deleteWorkspaceRecord(ctx("member"), { module: "pipeline", id })).rejects.toThrow(
       "don't have access",
