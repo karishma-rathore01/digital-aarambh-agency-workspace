@@ -11,13 +11,21 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   getWorkspaceClient,
+  updateWorkspaceClientCounts,
   updateWorkspaceClientInformation,
   updateWorkspaceClientNotes,
 } from "@/lib/workspace-mvp.functions";
-import { clientInformationLimit, clientNotesLimit } from "@/lib/workspace-mvp";
+import {
+  clientCountKinds,
+  clientCountLimit,
+  clientInformationLimit,
+  clientNotesLimit,
+  type ClientCountKind,
+} from "@/lib/workspace-mvp";
 
 export function ClientDetails({
   id,
@@ -77,6 +85,23 @@ export function ClientDetails({
         )}
         {data && open && (
           <>
+            <section className="space-y-2" aria-label="Client progress">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {clientCountKinds.map((kind) => (
+                  <ClientCount
+                    key={kind}
+                    id={id}
+                    kind={kind}
+                    counts={data[kind]}
+                    onSaved={(counts) => client.setQueryData(key, { ...data, [kind]: counts })}
+                  />
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Counts go up automatically: graphics when approved or published, shoots when
+                completed. Edit a count to include work that was not recorded here.
+              </p>
+            </section>
             <ClientInformation
               id={id}
               information={data.client.workspace_information ?? ""}
@@ -98,31 +123,131 @@ export function ClientDetails({
                 })
               }
             />
-            <section className="space-y-2" aria-label="Client progress">
-              <h3 className="font-semibold">Client progress</h3>
-              <dl className="grid grid-cols-2 gap-2 sm:gap-3">
-                <div className="min-w-0 rounded-xl border bg-secondary/50 p-3">
-                  <dt className="text-xs sm:text-sm">Graphics completed</dt>
-                  <dd className="mt-1 text-xl font-semibold sm:text-2xl">
-                    {data.graphicsCompleted} / {data.graphicsTotal}
-                  </dd>
-                </div>
-                <div className="min-w-0 rounded-xl border bg-secondary/50 p-3">
-                  <dt className="text-xs sm:text-sm">Shoots completed</dt>
-                  <dd className="mt-1 text-xl font-semibold sm:text-2xl">
-                    {data.shootsCompleted} / {data.shootsTotal}
-                  </dd>
-                </div>
-              </dl>
-              <p className="text-xs text-muted-foreground">
-                Tagged graphics count as complete when approved or published. Cancelled shoots are
-                excluded.
-              </p>
-            </section>
           </>
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+type Counts = { completed: number; total: number; edited: boolean };
+
+function ClientCount({
+  id,
+  kind,
+  counts,
+  onSaved,
+}: {
+  id: string;
+  kind: ClientCountKind;
+  counts: Counts;
+  onSaved: (counts: Counts) => void;
+}) {
+  const name = kind === "graphics" ? "Graphics" : "Shoots";
+  const [editing, setEditing] = useState(false);
+  const [completed, setCompleted] = useState("");
+  const [total, setTotal] = useState("");
+  const persist = useServerFn(updateWorkspaceClientCounts);
+  const mutation = useMutation({
+    mutationFn: (next: { completed: number; total: number } | null) =>
+      persist({ data: { id, kind, counts: next } }),
+    onSuccess: (saved) => {
+      onSaved(saved);
+      setEditing(false);
+    },
+  });
+  const tooMany = completed !== "" && total !== "" && Number(completed) > Number(total);
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!tooMany) mutation.mutate({ completed: Number(completed), total: Number(total) });
+  }
+  const field = (label: string, value: string, change: (value: string) => void) => (
+    <div className="min-w-0 space-y-1.5">
+      <Label htmlFor={`${kind}-${label}-${id}`}>{label}</Label>
+      <Input
+        id={`${kind}-${label}-${id}`}
+        aria-label={`${name} ${label.toLowerCase()}`}
+        type="number"
+        inputMode="numeric"
+        min={0}
+        max={clientCountLimit}
+        step={1}
+        required
+        value={value}
+        disabled={mutation.isPending}
+        onChange={(event) => change(event.target.value)}
+      />
+    </div>
+  );
+  return (
+    <div className="min-w-0 rounded-xl border bg-card p-3 sm:p-4">
+      <div className="flex min-h-11 items-center justify-between gap-2">
+        <h3 className="text-base font-semibold">{name} completed</h3>
+        {!editing && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="min-h-11"
+            aria-label={`Edit ${kind} count`}
+            onClick={() => {
+              setCompleted(String(counts.completed));
+              setTotal(String(counts.total));
+              mutation.reset();
+              setEditing(true);
+            }}
+          >
+            <Pencil aria-hidden="true" /> Edit
+          </Button>
+        )}
+      </div>
+      {editing ? (
+        <form className="mt-2 space-y-3" onSubmit={submit}>
+          <div className="grid grid-cols-2 gap-3">
+            {field("Completed", completed, setCompleted)}
+            {field("Total", total, setTotal)}
+          </div>
+          {tooMany && (
+            <p role="alert" className="text-sm text-destructive">
+              Completed cannot be more than the total.
+            </p>
+          )}
+          {mutation.isError && (
+            <p role="alert" className="text-sm text-destructive">
+              {mutation.error instanceof Error ? mutation.error.message : "Could not save. Try again."}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" className="min-h-11" disabled={mutation.isPending || tooMany}>
+              {mutation.isPending ? "Saving…" : "Save count"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              disabled={mutation.isPending}
+              onClick={() => setEditing(false)}
+            >
+              Cancel
+            </Button>
+          </div>
+          {counts.edited && (
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto p-0"
+              disabled={mutation.isPending}
+              onClick={() => mutation.mutate(null)}
+            >
+              Go back to the automatic count
+            </Button>
+          )}
+        </form>
+      ) : (
+        <p className="metric-number">
+          {counts.completed} / {counts.total}
+        </p>
+      )}
+    </div>
   );
 }
 

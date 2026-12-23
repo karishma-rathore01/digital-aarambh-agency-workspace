@@ -35,7 +35,9 @@ import {
   type DailySalesReportInput,
   type DailySalesReport,
   type OfficeNetworkView,
-  type DailyPlanInput, type MemberClassificationInput, type LeaveRequestInput, type LeaveReviewInput,
+  type DailyPlanInput,
+  type ClientCountKind,
+  type ClientCountsInput, type MemberClassificationInput, type LeaveRequestInput, type LeaveReviewInput,
 } from "./workspace-mvp";
 
 import {
@@ -763,17 +765,9 @@ export async function correctAttendanceTimes(ctx: PinContext, input: AttendanceT
   if (!saved.data) throw new Error("Attendance changed while saving. Refresh and try again.");
 }
 
-export async function clientDetails(ctx: PinContext, id: string) {
-  const role = await roleFor(ctx, "clients", true);
+/** Counts of real calendar and shoot records, before any manual correction. */
+async function countClientWork(id: string) {
   const database = db();
-  let client = database
-    .from("clients")
-    .select("id,business_name,category,location,status,joined_on")
-    .eq("id", id);
-  if (role === "member") client = client.neq("status", "archived");
-  const { data, error } = await client.maybeSingle();
-  if (error) failed("load client");
-  if (!data) throw new Error("This client is unavailable.");
   const graphics = () =>
     database
       .from("workspace_content")
@@ -786,15 +780,61 @@ export async function clientDetails(ctx: PinContext, id: string) {
       .select("id", { count: "exact", head: true })
       .eq("client_id", id)
       .eq("kind", "shoots");
-  const [total, complete, shootTotal, shootCompleted, notes] = await Promise.all([
+  const results = await Promise.all([
     graphics(),
     graphics().in("status", ["approved", "published"]),
     shoots().neq("status", "cancelled"),
     shoots().eq("status", "completed"),
+  ]);
+  if (results.some((entry) => entry.error)) failed("load client progress");
+  const [graphicsTotal, graphicsDone, shootsTotal, shootsDone] = results.map((r) => r.count ?? 0);
+  return {
+    graphics: { completed: graphicsDone!, total: graphicsTotal! },
+    shoots: { completed: shootsDone!, total: shootsTotal! },
+  };
+}
+
+const countColumns =
+  "graphics_done_adjust,graphics_total_adjust,shoots_done_adjust,shoots_total_adjust";
+// Undefined column: ops/workspace-client-counts.sql has not been applied yet.
+const countsNotReady = (code?: string) => code === "42703" || code === "PGRST204";
+
+async function clientWork(id: string) {
+  const [recorded, saved] = await Promise.all([
+    countClientWork(id),
+    db().from("workspace_client_notes").select(countColumns).eq("client_id", id).maybeSingle(),
+  ]);
+  if (saved.error && !countsNotReady(saved.error.code)) failed("load client count corrections");
+  const adjust = (saved.error ? null : saved.data) as Record<string, number> | null;
+  const corrected = (kind: ClientCountKind) => {
+    const done = adjust?.[`${kind}_done_adjust`] ?? 0;
+    const all = adjust?.[`${kind}_total_adjust`] ?? 0;
+    const total = Math.max(0, recorded[kind].total + all);
+    return {
+      completed: Math.min(total, Math.max(0, recorded[kind].completed + done)),
+      total,
+      edited: done !== 0 || all !== 0,
+    };
+  };
+  return { graphics: corrected("graphics"), shoots: corrected("shoots") };
+}
+
+export async function clientDetails(ctx: PinContext, id: string) {
+  const role = await roleFor(ctx, "clients", true);
+  const database = db();
+  let client = database
+    .from("clients")
+    .select("id,business_name,category,location,status,joined_on")
+    .eq("id", id);
+  if (role === "member") client = client.neq("status", "archived");
+  const { data, error } = await client.maybeSingle();
+  if (error) failed("load client");
+  if (!data) throw new Error("This client is unavailable.");
+  const [work, notes] = await Promise.all([
+    clientWork(id),
     database.from("workspace_client_notes").select("notes,info").eq("client_id", id).maybeSingle(),
   ]);
-  if ([total, complete, shootTotal, shootCompleted, notes].some((entry) => entry.error))
-    failed("load client progress");
+  if (notes.error) failed("load client notes");
   return {
     client: {
       category: data.category,
@@ -803,27 +843,47 @@ export async function clientDetails(ctx: PinContext, id: string) {
       workspace_notes: notes.data?.notes as string | undefined,
       workspace_information: (notes.data?.info as string | undefined) ?? "",
     },
-    graphicsTotal: total.count ?? 0,
-    graphicsCompleted: complete.count ?? 0,
-    shootsTotal: shootTotal.count ?? 0,
-    shootsCompleted: shootCompleted.count ?? 0,
+    ...work,
   };
+}
+
+async function assertEditableClient(ctx: PinContext, id: string) {
+  const role = await roleFor(ctx, "clients");
+  let query = db().from("clients").select("id").eq("id", id);
+  if (role === "member") query = query.neq("status", "archived");
+  const { data, error } = await query.maybeSingle();
+  if (error) failed("check client access");
+  if (!data) throw new Error("This client is unavailable.");
 }
 
 /** Shared client information; members may edit only non-archived clients. */
 export async function saveClientInformation(ctx: PinContext, id: string, information: string) {
-  const role = await roleFor(ctx, "clients");
-  const database = db();
-  let query = database.from("clients").select("id").eq("id", id);
-  if (role === "member") query = query.neq("status", "archived");
-  const { data: client, error: lookupError } = await query.maybeSingle();
-  if (lookupError) failed("check client information access");
-  if (!client) throw new Error("This client is unavailable.");
-  const { error } = await database.from("workspace_client_notes").upsert(
+  await assertEditableClient(ctx, id);
+  const { error } = await db().from("workspace_client_notes").upsert(
     { client_id: id, info: information },
     { onConflict: "client_id" },
   );
   if (error) failed("save client information");
+}
+
+/** Founder and members can correct a client's graphics or shoots count. */
+export async function saveClientCounts(ctx: PinContext, { id, kind, counts }: ClientCountsInput) {
+  await assertEditableClient(ctx, id);
+  const recorded = (await countClientWork(id))[kind];
+  const { error } = await db()
+    .from("workspace_client_notes")
+    .upsert(
+      {
+        client_id: id,
+        [`${kind}_done_adjust`]: counts ? counts.completed - recorded.completed : 0,
+        [`${kind}_total_adjust`]: counts ? counts.total - recorded.total : 0,
+      },
+      { onConflict: "client_id" },
+    );
+  if (countsNotReady(error?.code))
+    throw new Error("Count editing is not set up yet. Run ops/workspace-client-counts.sql in Supabase.");
+  if (error) failed("save client counts");
+  return (await clientWork(id))[kind];
 }
 
 export async function saveClientNotes(ctx: PinContext, id: string, notes: string) {

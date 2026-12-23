@@ -18,6 +18,7 @@ import {
   officeNetworkSetupSchema,
   saveClientInformationSchema,
   saveClientNotesSchema,
+  saveClientCountsSchema,
   specificClientSchema,
   tagGraphicSchema,
   weeklyWorkSchema,
@@ -144,6 +145,14 @@ export const updateWorkspaceClientNotes = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { saveClientNotes } = await import("./workspace-mvp.server");
     await saveClientNotes(context, data.id, data.notes);
+  });
+
+export const updateWorkspaceClientCounts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => saveClientCountsSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { saveClientCounts } = await import("./workspace-mvp.server");
+    return saveClientCounts(context, data);
   });
 
 export const updateWorkspaceGraphicTag = createServerFn({ method: "POST" })

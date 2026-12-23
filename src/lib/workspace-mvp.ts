@@ -241,6 +241,20 @@ export const saveClientNotesSchema = z.object({
   id,
   notes: z.string().trim().max(clientNotesLimit),
 });
+export const clientCountLimit = 9999;
+const clientCount = z.number().int().min(0).max(clientCountLimit);
+export const clientCountKinds = ["graphics", "shoots"] as const;
+export type ClientCountKind = (typeof clientCountKinds)[number];
+/** `counts: null` removes the correction and goes back to the calculated count. */
+export const saveClientCountsSchema = z.object({
+  id,
+  kind: z.enum(clientCountKinds),
+  counts: z
+    .object({ completed: clientCount, total: clientCount })
+    .refine((value) => value.completed <= value.total, "Completed cannot be more than the total.")
+    .nullable(),
+});
+export type ClientCountsInput = z.infer<typeof saveClientCountsSchema>;
 export const tagGraphicSchema = z.object({ id, is_graphic: z.boolean() });
 export const officeClockSchema = z.object({ action: z.enum(["in", "out"]), proof: z.string().max(4096).nullable() });
 export const weeklyWorkSchema = z.object({ weeksAgo: z.number().int().min(0).max(12) });

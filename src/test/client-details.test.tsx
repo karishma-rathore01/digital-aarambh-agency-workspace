@@ -2,12 +2,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ load: vi.fn(), save: vi.fn(), saveInfo: vi.fn() }));
+const api = vi.hoisted(() => ({ load: vi.fn(), save: vi.fn(), saveInfo: vi.fn(), saveCounts: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@/lib/workspace-mvp.functions", () => ({
   getWorkspaceClient: api.load,
   updateWorkspaceClientNotes: api.save,
   updateWorkspaceClientInformation: api.saveInfo,
+  updateWorkspaceClientCounts: api.saveCounts,
 }));
 
 import { ClientDetails } from "@/components/workspace/client-details";
@@ -15,10 +16,8 @@ import { ClientDetails } from "@/components/workspace/client-details";
 const noteId = "5121e164-2684-49ce-974e-768ed191eecf";
 const workspaceFixture = (notes?: string, information = "") => ({
   client: { category: "Interiors", location: "Bhilai", status: "active", workspace_notes: notes, workspace_information: information },
-  graphicsCompleted: 2,
-  graphicsTotal: 4,
-  shootsCompleted: 1,
-  shootsTotal: 2,
+  graphics: { completed: 2, total: 4, edited: false },
+  shoots: { completed: 1, total: 2, edited: true },
 });
 async function openDetails(founder: boolean) {
   const queryClient = new QueryClient();
@@ -99,5 +98,41 @@ describe("shared client information", () => {
     expect(await dialog.findByText("Shared description")).toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "Edit information" })).toBeInTheDocument();
     expect(dialog.queryByRole("button", { name: "Edit notes" })).not.toBeInTheDocument();
+  });
+});
+
+describe("graphics and shoots counts", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it.each([true, false])("can be edited directly (founder: %s)", async (founder) => {
+    api.load.mockResolvedValue(workspaceFixture());
+    api.saveCounts.mockResolvedValue({ completed: 7, total: 10, edited: true });
+    const dialog = await openDetails(founder);
+    fireEvent.click(await dialog.findByRole("button", { name: "Edit graphics count" }));
+    const done = dialog.getByRole("spinbutton", { name: "Graphics completed" });
+    fireEvent.change(done, { target: { value: "7" } });
+    expect(dialog.getByRole("alert")).toHaveTextContent("cannot be more than the total");
+    expect(dialog.getByRole("button", { name: "Save count" })).toBeDisabled();
+    fireEvent.change(dialog.getByRole("spinbutton", { name: "Graphics total" }), {
+      target: { value: "10" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Save count" }));
+    expect(await dialog.findByText("7 / 10")).toBeInTheDocument();
+    expect(dialog.getByText("1 / 2")).toBeInTheDocument();
+    expect(api.saveCounts).toHaveBeenCalledWith({
+      data: { id: noteId, kind: "graphics", counts: { completed: 7, total: 10 } },
+    });
+  });
+
+  it("can return an edited count to the automatic one", async () => {
+    api.load.mockResolvedValue(workspaceFixture());
+    api.saveCounts.mockResolvedValue({ completed: 0, total: 1, edited: false });
+    const dialog = await openDetails(true);
+    fireEvent.click(await dialog.findByRole("button", { name: "Edit shoots count" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Go back to the automatic count" }));
+    expect(await dialog.findByText("0 / 1")).toBeInTheDocument();
+    expect(api.saveCounts).toHaveBeenCalledWith({
+      data: { id: noteId, kind: "shoots", counts: null },
+    });
   });
 });
