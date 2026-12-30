@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PinContext } from "@/lib/founder-pin.server";
-import { formatWorked, monthTotals, workedMinutes } from "@/lib/attendance-report";
+import { formatWorked, monthDays, monthTotals, workedMinutes } from "@/lib/attendance-report";
 
 const api = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), pin: vi.fn(), status: vi.fn() }));
 vi.mock("@/integrations/supabase/client.server", () => ({
@@ -39,15 +39,25 @@ describe("month totals", () => {
 
   it("counts working days up to yesterday as absent, without Sundays or today", () => {
     // 1 to 9 December 2026 holds one Sunday, the 6th.
-    expect(monthTotals(base)).toMatchObject({ absent: 8, present: 0, leave: 0 });
+    expect(monthTotals(monthDays(base))).toMatchObject({ absent: 8, present: 0, leave: 0 });
+  });
+
+  it("describes every date for the calendar", () => {
+    const days = monthDays({ ...base, days: [worked("2026-12-01"), worked("2026-12-02", "10:00", null)] });
+    expect(days).toHaveLength(31);
+    expect(days.slice(0, 6).map((day) => day.state)).toEqual([
+      "present", "no_clock_out", "absent", "absent", "absent", "none",
+    ]);
+    expect(days[0]!.minutes).toBe(510);
+    expect(days.slice(9).every((day) => day.state === "none")).toBe(true);
   });
 
   it("does not count days before someone joined", () => {
-    expect(monthTotals({ ...base, from: "2026-12-08" }).absent).toBe(2);
+    expect(monthTotals(monthDays({ ...base, from: "2026-12-08" })).absent).toBe(2);
   });
 
   it("adds present, absent, leave, missing clock outs and hours separately", () => {
-    const totals = monthTotals({
+    const totals = monthTotals(monthDays({
       ...base,
       from: "2026-12-10",
       days: [
@@ -60,7 +70,7 @@ describe("month totals", () => {
         worked("2026-12-10", "10:00", null),
       ],
       leaves: [{ start_date: "2026-12-08", end_date: "2026-12-12" }],
-    });
+    }));
     expect(totals).toEqual({ present: 3, absent: 1, leave: 3, noClockOut: 1, minutes: 750 });
     expect(formatWorked(totals.minutes)).toBe("12h 30m");
   });

@@ -44,10 +44,9 @@ import { festivalSources, festivalsForMonth, type Festival } from "@/lib/workspa
 import { moduleMeta } from "./module-meta";
 import { useWorkspaceRole } from "./workspace-role";
 import { ClientDetails } from "./client-details";
-import { FounderAttendance, MonthlyAttendanceReport } from "./founder-attendance";
+import { FounderAttendance } from "./founder-attendance";
 import { OfficeAttendance } from "./office-attendance";
 import { OfficeNetwork } from "./office-network";
-import { AttendanceTimeEditor } from "./attendance-time-editor";
 import { DeleteRecordButton } from "./delete-record-button";
 import { DepartmentSalesReport, MyDailyPlanHistory } from "./daily-work-and-leave";
 import { ModuleOverview } from "./module-overview";
@@ -235,9 +234,6 @@ export function WorkspaceModule({ module }: { module: Module }) {
           <h3 className="min-w-0 flex-1 break-words font-semibold">
             {module === "attendance" ? assignee || "My attendance" : item.title}
           </h3>
-          {module === "attendance" && isFounder && (
-            <DeleteRecordButton module="attendance" id={item.id} name={assignee || "Team member"} date={item.date} compact />
-          )}
         </div>
         <p className="mt-1 break-words text-xs text-muted-foreground">
           {[
@@ -295,11 +291,6 @@ export function WorkspaceModule({ module }: { module: Module }) {
               .join(" · ")}
           </p>
         )}
-        {module === "attendance" && isFounder && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            <AttendanceTimeEditor item={item} name={assignee || "Team member"} />
-          </div>
-        )}
         {isFounder && module === "pipeline" && (
           <div className="mt-3 space-y-1">
             <Label htmlFor={`assignment-${item.id}`}>Assigned to</Label>
@@ -338,7 +329,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
         </div>
         {canCreate && <Button className="relative z-10 min-h-11 w-full sm:w-auto" aria-expanded={open} onClick={()=>{add.reset();setValidation("");setPlannedFestival(null);setDefaultAssignee("");setOpen(!open);}}><Plus className="size-4"/>{open?"Close form":actions[module]}</Button>}
       </header>
-      <ModuleOverview module={module} data={data} fetching={query.isFetching} error={query.isError} onRefresh={()=>void query.refetch()} month={monthKey}/>
+      {!(module === "attendance" && role === "founder") && <ModuleOverview module={module} data={data} fetching={query.isFetching} error={query.isError} onRefresh={()=>void query.refetch()} month={monthKey}/>}
       {data && canCreate && open && (
         <form
           id="module-create-form"
@@ -375,7 +366,6 @@ export function WorkspaceModule({ module }: { module: Module }) {
         <div className={role === "member" ? "grid items-start gap-5 xl:grid-cols-2" : "space-y-5"}>
           {role === "member" && <OfficeAttendance memberId={user.id} />}
           {role === "founder" && <FounderAttendance founderId={user.id} history={false} />}
-          {role === "founder" && <MonthlyAttendanceReport founderId={user.id} />}
           <OfficeNetwork userId={user.id} />
         </div>
       )}
@@ -384,7 +374,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
           {message(change.error)}
         </p>
       )}
-      {module === "attendance" && data && (() => {
+      {module === "attendance" && role === "member" && data && (() => {
         const today = indiaAttendanceDate(attendanceNow ?? new Date());
         const records = ((monthKey === currentAttendanceMonth ? query.data : todayAttendance.data)?.items ?? []).filter((item) => item.date === today);
         const groups = [
@@ -408,7 +398,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
                   <div className="max-h-64 space-y-2 overflow-y-auto border-t p-3 text-sm">
                     {group.items.length ? group.items.map((item) => (
                       <div key={item.id} className="min-w-0 rounded-md bg-card p-2">
-                        <p className="break-words font-medium">{data.people.find((person) => person.id === item.assignee_id)?.name ?? (role === "member" ? "My attendance" : "Team member")}</p>
+                        <p className="break-words font-medium">{data.people.find((person) => person.id === item.assignee_id)?.name ?? "My attendance"}</p>
                         <p className="break-words text-xs text-muted-foreground">
                           {label(effectiveAttendanceStatus(item, today))}{missingAttendanceClockOut(item, today) ? " · Missing Clock Out" : ""}
                           {item.clock_in_at ? ` · In ${attendanceTime(item.clock_in_at)}` : ""}
@@ -424,7 +414,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
           </section>
         );
       })()}
-      {(module === "calendar" || module === "attendance") && (
+      {(module === "calendar" || (module === "attendance" && role === "member")) && (
         <div className="space-y-3 workspace-panel">
           <div className="flex items-center justify-between gap-2">
             <Button
@@ -491,7 +481,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
           </Button>
         </div>
       )}
-      {data && module === "attendance" && (
+      {data && module === "attendance" && role === "member" && (
         <section className="space-y-3 workspace-panel">
           <h2 className="text-lg font-semibold">Attendance calendar</h2>
           <div className="grid grid-cols-7 gap-1 text-center text-xs sm:gap-2">
@@ -521,14 +511,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
                 {data.items.filter((item) => item.date === attendanceDate).map((item) => (
                   <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-2 text-sm last:border-0">
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="min-w-0 break-words">{data.people.find((person) => person.id === item.assignee_id)?.name ?? (role === "member" ? "My attendance" : "Team member")}</span>
-                      {data.role === "founder" && (
-                        <DeleteRecordButton
-                          module="attendance" id={item.id}
-                          name={data.people.find((person) => person.id === item.assignee_id)?.name ?? "Team member"}
-                          date={item.date} compact
-                        />
-                      )}
+                      <span className="min-w-0 break-words">{data.people.find((person) => person.id === item.assignee_id)?.name ?? "My attendance"}</span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-muted-foreground">
@@ -536,12 +519,6 @@ export function WorkspaceModule({ module }: { module: Module }) {
                         {` · In: ${item.clock_in_at ? attendanceTime(item.clock_in_at) : "Not recorded"}`}
                         {` · Out: ${item.clock_out_at ? attendanceTime(item.clock_out_at) : "Not recorded"}`}
                       </span>
-                      {role === "founder" && (
-                        <AttendanceTimeEditor
-                          item={item}
-                          name={data.people.find((person) => person.id === item.assignee_id)?.name ?? "Team member"}
-                        />
-                      )}
                     </div>
                   </div>
                 ))}

@@ -1,5 +1,5 @@
 import { issueOfficeChallenge, verifyOfficeProof } from "./office-proof.server";
-import { monthTotals } from "./attendance-report";
+import { monthDays, monthTotals } from "./attendance-report";
 import {
   matchOfficeNetwork,
   readOfficeAddresses,
@@ -752,10 +752,7 @@ export async function attendanceReport(ctx: PinContext, month: string) {
     items: ids.map((memberId) => {
       const person = profile.get(memberId);
       const joined = person?.created_at ? indiaAttendanceDate(new Date(person.created_at)) : began;
-      return {
-        member_id: memberId,
-        name: (person?.full_name?.trim() || person?.email || "Team member") as string,
-        ...monthTotals({
+      const calendar = monthDays({
           month, today,
           from: joined > began ? joined : began,
           days: days.data.filter((row) => row.member_id === memberId).map((row) => ({
@@ -764,7 +761,12 @@ export async function attendanceReport(ctx: PinContext, month: string) {
             clock_out_at: row.clock_out_at as string | null,
           })),
           leaves: waiting.data.filter((row) => row.member_id === memberId),
-        }),
+      });
+      return {
+        member_id: memberId,
+        name: (person?.full_name?.trim() || person?.email || "Team member") as string,
+        ...monthTotals(calendar),
+        days: calendar,
       };
     }).sort((a, b) => a.name.localeCompare(b.name)),
   };

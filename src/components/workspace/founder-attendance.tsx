@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,7 +28,7 @@ import {
   indiaAttendanceDate,
   statusHasTimes,
 } from "@/lib/workspace-mvp";
-import { formatWorked, workedMinutes } from "@/lib/attendance-report";
+import { formatWorked, wasPresent, workedMinutes, type DayState } from "@/lib/attendance-report";
 import { leaveDates } from "./take-leave";
 
 type Row = Awaited<ReturnType<typeof listFounderAttendanceSummary>>["items"][number];
@@ -37,6 +38,8 @@ const shortTime = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",
 });
 const time = (value: string | null) => (value ? shortTime.format(new Date(value)) : "–");
+const fullDate = new Intl.DateTimeFormat("en-IN", { dateStyle: "full", timeZone: "UTC" });
+const longDate = (value: string) => fullDate.format(new Date(`${value}T00:00:00Z`));
 const text = (error: unknown) => (error instanceof Error ? error.message : "Please try again.");
 const statusNames: Record<string, string> = {
   present: "Present",
@@ -52,7 +55,7 @@ function statusOf(row: Row) {
   return {
     name: noClockOut ? "No clock out" : (statusNames[row.status] ?? row.status),
     note: noClockOut
-      ? "Counted as leave until a clock out is added"
+      ? "Add the clock out time to count these hours"
       : row.status === "leave" && row.leave?.status === "pending"
         ? "Waiting for your approval"
         : row.leave && row.clock_in_at
@@ -77,12 +80,25 @@ function useAttendanceRefresh() {
     ]);
 }
 
+function useReport(founderId: string, month: string) {
+  const load = useServerFn(getAttendanceReport);
+  return useQuery({
+    queryKey: ["workspace-mvp", "founder", "attendance-report", founderId, month],
+    queryFn: () => load({ data: { month } }),
+    refetchInterval: 60_000,
+    retry: false,
+  });
+}
+
+/** Daily table and monthly calendar share one date: picking a day in the calendar opens it in the table. */
 export function FounderAttendance({ founderId, history = true }: { founderId: string; history?: boolean }) {
   const list = useServerFn(listFounderAttendanceSummary);
   const today = indiaAttendanceDate();
   const [date, setDate] = useState(today);
-  const [managing, setManaging] = useState<Row | null>(null);
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const [managing, setManaging] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
+  const table = useRef<HTMLElement>(null);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30_000);
     return () => window.clearInterval(timer);
@@ -93,138 +109,284 @@ export function FounderAttendance({ founderId, history = true }: { founderId: st
     refetchInterval: 30_000,
     retry: false,
   });
+  const monthReport = useReport(founderId, date.slice(0, 7));
+  const totals = new Map((monthReport.data?.items ?? []).map((item) => [item.member_id, item]));
   const rows = query.data?.items ?? [];
-  const counts = [
-    ["Present", rows.filter((row) => ["present", "late", "half_day"].includes(row.status)).length],
-    ["On leave", rows.filter((row) => row.status === "leave").length],
-    ["Absent", rows.filter((row) => row.status === "absent").length],
-  ] as const;
-  const hours = (row: Row) => {
-    if (!row.clock_in_at) return "–";
-    if (row.clock_out_at) return formatWorked(workedMinutes(row.clock_in_at, row.clock_out_at));
-    return date === today && !row.reason
-      ? `${formatWorked(workedMinutes(row.clock_in_at, now.toISOString()))} so far`
-      : "–";
+  const minutes = (row: Row) =>
+    row.clock_in_at && !row.reason
+      ? workedMinutes(row.clock_in_at, row.clock_out_at ?? (date === today ? now.toISOString() : null))
+      : 0;
+  const running = (row: Row) => Boolean(row.clock_in_at) && !row.clock_out_at && !row.reason && date === today;
+  const count = (test: (row: Row) => boolean) => String(rows.filter(test).length);
+  const summary = [
+    ["Present", count((row) => wasPresent(row.status as DayState))],
+    ["On leave", count((row) => row.status === "leave" && !row.reason)],
+    ["Absent", count((row) => row.status === "absent")],
+    ["No clock out", count((row) => row.reason !== null)],
+    ["Not recorded", count((row) => row.status === "unmarked")],
+    ["Team working hours", formatWorked(rows.reduce((sum, row) => sum + minutes(row), 0))],
+  ];
+  const chooseDate = (next: string) => {
+    setDate(next);
+    setMonth(next.slice(0, 7));
   };
+  const managed = rows.find((row) => row.member_id === managing);
   return (
-    <section className="space-y-4 workspace-panel" aria-label="Team attendance">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <h2 className="text-xl font-semibold">Team attendance</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            aria-label="Attendance date"
-            type="date"
-            className="w-auto"
-            max={today}
-            value={date}
-            onChange={(event) => setDate(event.target.value || today)}
-          />
-          {history && (
-            <Button asChild variant="outline">
-              <Link to="/ops/$module" params={{ module: "attendance" }}>
-                Attendance history
-              </Link>
-            </Button>
-          )}
-        </div>
-      </div>
-      {query.isPending && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Loading attendance…
-        </p>
-      )}
-      {query.isError && (
-        <p role="alert" className="text-sm text-destructive">
-          Could not load attendance.
-        </p>
-      )}
-      {query.data && (
-        <>
-          <dl className="clock-row">
-            {counts.map(([name, count]) => (
-              <div key={name}>
-                <dt>{name}</dt>
-                <dd>{count}</dd>
-              </div>
-            ))}
-          </dl>
-          <div className="overflow-x-auto rounded-xl border">
-            <table className="task-table w-full border-collapse text-left text-sm">
-              <thead className="bg-muted/60 text-xs text-muted-foreground">
-                <tr>
-                  {["Member", "Status", "Clock in", "Clock out", "Working hours", "Manage"].map((name) => (
-                    <th key={name} className="px-3 py-3 font-semibold">
-                      {name}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {rows.map((row) => {
-                  const status = statusOf(row);
-                  return (
-                    <tr key={row.member_id}>
-                      <td className="px-3 py-3 font-semibold">{row.name}</td>
-                      <td data-label="Status" className="px-3 py-3">
-                        <span className="min-w-0">
-                          <span className={status.tone}>{status.name}</span>
-                          {status.note && (
-                            <span className="mt-1 block text-xs text-muted-foreground">{status.note}</span>
-                          )}
-                          {row.leave && (
-                            <span className="mt-1 block max-w-64 break-words text-xs text-muted-foreground">
-                              {leaveDates(row.leave)}, {row.leave.reason}
-                            </span>
-                          )}
-                        </span>
-                      </td>
-                      <td data-label="Clock in" className="whitespace-nowrap px-3 py-3">{time(row.clock_in_at)}</td>
-                      <td data-label="Clock out" className="whitespace-nowrap px-3 py-3">{time(row.clock_out_at)}</td>
-                      <td data-label="Working hours" className="whitespace-nowrap px-3 py-3 tabular-nums">{hours(row)}</td>
-                      <td className="px-3 py-3">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={row.leave?.status === "pending" ? "default" : "outline"}
-                          className="min-h-11"
-                          aria-label={`Manage ${row.name}`}
-                          onClick={() => setManaging(row)}
-                        >
-                          {row.leave?.status === "pending" ? "Review leave" : "Manage"}
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+    <>
+      <section ref={table} className="scroll-mt-20 space-y-4 workspace-panel" aria-label="Team attendance">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold">Team attendance</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {date === today ? "Today, " : ""}
+              {longDate(date)}
+            </p>
           </div>
-          {!rows.length && <p className="text-sm text-muted-foreground">No team members yet.</p>}
-        </>
-      )}
+          <div className="flex flex-wrap items-center gap-2">
+            {date !== today && (
+              <Button type="button" variant="outline" onClick={() => chooseDate(today)}>
+                Today
+              </Button>
+            )}
+            <Input
+              aria-label="Attendance date"
+              type="date"
+              className="w-auto"
+              max={today}
+              value={date}
+              onChange={(event) => chooseDate(event.target.value || today)}
+            />
+            {history && (
+              <Button asChild variant="outline">
+                <Link to="/ops/$module" params={{ module: "attendance" }}>
+                  Open Attendance
+                </Link>
+              </Button>
+            )}
+          </div>
+        </div>
+        {query.isPending && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Loading attendance…
+          </p>
+        )}
+        {query.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            Could not load attendance.
+          </p>
+        )}
+        {query.data && (
+          <>
+            <dl className="stat-row">
+              {summary.map(([name, value]) => (
+                <div key={name}>
+                  <dt>{name}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="overflow-x-auto rounded-xl border">
+              <table className="task-table w-full border-collapse text-left text-sm">
+                <thead className="bg-muted/60 text-xs text-muted-foreground">
+                  <tr>
+                    {["Member", "Status", "Clock in", "Clock out", "Working hours", "This month", "Actions"].map(
+                      (name) => (
+                        <th key={name} className="px-3 py-3 font-semibold">
+                          {name}
+                        </th>
+                      ),
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {rows.map((row) => {
+                    const status = statusOf(row);
+                    const total = totals.get(row.member_id);
+                    return (
+                      <tr key={row.member_id}>
+                        <td className="px-3 py-3 font-semibold [overflow-wrap:anywhere]">{row.name}</td>
+                        <td data-label="Status" className="px-3 py-3">
+                          <span className="min-w-0">
+                            <span className={status.tone}>{status.name}</span>
+                            {status.note && (
+                              <span className="mt-1 block text-xs text-muted-foreground">{status.note}</span>
+                            )}
+                            {row.leave && (
+                              <span className="mt-1 block max-w-56 break-words text-xs text-muted-foreground">
+                                {leaveDates(row.leave)}, {row.leave.reason}
+                              </span>
+                            )}
+                          </span>
+                        </td>
+                        <td data-label="Clock in" className="whitespace-nowrap px-3 py-3">{time(row.clock_in_at)}</td>
+                        <td data-label="Clock out" className="whitespace-nowrap px-3 py-3">{time(row.clock_out_at)}</td>
+                        <td data-label="Working hours" className="whitespace-nowrap px-3 py-3 tabular-nums">
+                          <span className="font-semibold">
+                            {minutes(row) || running(row) ? formatWorked(minutes(row)) : "–"}
+                            {running(row) && (
+                              <span className="block text-xs font-normal text-muted-foreground">Still working</span>
+                            )}
+                          </span>
+                        </td>
+                        <td data-label="This month" className="px-3 py-3 tabular-nums">
+                          {total ? (
+                            <span>
+                              <span className="font-semibold">{formatWorked(total.minutes)}</span>
+                              <span className="block text-xs text-muted-foreground">
+                                {total.present} present, {total.absent} absent, {total.leave} leave
+                              </span>
+                            </span>
+                          ) : (
+                            "–"
+                          )}
+                        </td>
+                        <td className="px-3 py-3">
+                          <RowActions
+                            row={row}
+                            date={date}
+                            running={running(row)}
+                            onManage={() => setManaging(row.member_id)}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {!rows.length && <p className="text-sm text-muted-foreground">No team members yet.</p>}
+          </>
+        )}
+      </section>
+      <MonthlyReport
+        founderId={founderId}
+        month={month}
+        date={date}
+        onMonth={setMonth}
+        onDay={(day, memberId) => {
+          setDate(day);
+          if (memberId) setManaging(memberId);
+          else table.current?.scrollIntoView({ block: "start" });
+        }}
+      />
       <Dialog open={managing !== null} onOpenChange={(open) => !open && setManaging(null)}>
         <DialogContent className="max-h-[calc(100dvh_-_1rem)] overflow-y-auto">
-          {managing && (
+          {managed ? (
             <ManageDay
-              key={`${managing.member_id}-${date}`}
-              row={managing}
+              key={`${managed.member_id}-${date}`}
+              latest={managed}
               date={date}
               onDone={() => setManaging(null)}
             />
+          ) : (
+            <DialogHeader>
+              <DialogTitle>Attendance</DialogTitle>
+              <DialogDescription>
+                {query.isError ? "This day could not be loaded. Close this and try again." : "Loading this day…"}
+              </DialogDescription>
+            </DialogHeader>
           )}
         </DialogContent>
       </Dialog>
-    </section>
+    </>
   );
 }
 
-function ManageDay({ row, date, onDone }: { row: Row; date: string; onDone: () => void }) {
+/** The next likely step for each member is one tap; everything else is under Manage. */
+function RowActions({
+  row,
+  date,
+  running,
+  onManage,
+}: {
+  row: Row;
+  date: string;
+  running: boolean;
+  onManage: () => void;
+}) {
+  const refresh = useAttendanceRefresh();
+  const save = useServerFn(saveWorkspaceAttendanceDay);
+  const review = useServerFn(reviewWorkspaceLeave);
+  const mark = useMutation({
+    mutationFn: save,
+    onSuccess: async () => {
+      toast.success(`Attendance saved for ${row.name}`);
+      await refresh();
+    },
+  });
+  const decide = useMutation({
+    mutationFn: review,
+    onSuccess: async () => {
+      toast.success(`Leave reviewed for ${row.name}`);
+      await refresh();
+    },
+  });
+  const busy = mark.isPending || decide.isPending;
+  const failure = mark.error ?? decide.error;
+  const pending = row.leave?.status === "pending" ? row.leave : null;
+  const set = (status: "leave" | "absent") =>
+    mark.mutate({ data: { member_id: row.member_id, date, status, seen: null } });
+  const action = (name: string, run: () => void, primary = false) => (
+    <Button
+      type="button"
+      size="sm"
+      variant={primary ? "default" : "outline"}
+      className="min-h-10"
+      aria-label={`${name}: ${row.name}`}
+      disabled={busy}
+      onClick={run}
+    >
+      {name}
+    </Button>
+  );
+  return (
+    <div>
+      <div className="flex flex-wrap gap-1.5">
+        {pending && (
+          <>
+            {action("Approve", () => decide.mutate({ data: { id: pending.id, decision: "approved" } }), true)}
+            {action("Reject", () => decide.mutate({ data: { id: pending.id, decision: "rejected" } }))}
+          </>
+        )}
+        {running &&
+          action("Clock out", () =>
+            mark.mutate({
+              data: {
+                member_id: row.member_id,
+                date,
+                status: (row.recorded ?? "present") as (typeof attendanceStatuses)[number],
+                clockIn: attendanceInputTime(row.clock_in_at),
+                clockOut: attendanceInputTime(new Date().toISOString()),
+                seen: { clock_in_at: row.clock_in_at, clock_out_at: row.clock_out_at },
+              },
+            }),
+          )}
+        {!row.id && !pending && (
+          <>
+            {action("Leave", () => set("leave"))}
+            {row.status === "unmarked" && action("Absent", () => set("absent"))}
+          </>
+        )}
+        {action(row.reason ? "Add clock out" : row.id || pending ? "Manage" : "Add times", onManage, Boolean(row.reason))}
+      </div>
+      {failure && (
+        <p role="alert" className="mt-1 max-w-56 text-xs text-destructive">
+          {text(failure)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ManageDay({ latest, date, onDone }: { latest: Row; date: string; onDone: () => void }) {
+  // Keep what was on screen when this opened, so a background refresh cannot hide a newer clock out.
+  const [row] = useState(latest);
   const refresh = useAttendanceRefresh();
   const save = useServerFn(saveWorkspaceAttendanceDay);
   const review = useServerFn(reviewWorkspaceLeave);
   const remove = useServerFn(deleteWorkspaceLeave);
   const [status, setStatus] = useState<string>(
-    row.recorded ?? (row.status === "unmarked" ? "present" : row.status),
+    row.recorded ?? (["unmarked", "absent"].includes(row.status) ? "present" : row.status),
   );
   const done = (message: string) => async () => {
     toast.success(message);
@@ -258,10 +420,7 @@ function ManageDay({ row, date, onDone }: { row: Row; date: string; onDone: () =
       <DialogHeader>
         <DialogTitle>{row.name}</DialogTitle>
         <DialogDescription>
-          Attendance for{" "}
-          {new Intl.DateTimeFormat("en-IN", { dateStyle: "full", timeZone: "UTC" }).format(
-            new Date(`${date}T00:00:00Z`),
-          )}
+          Attendance for {longDate(date)}
         </DialogDescription>
       </DialogHeader>
       {row.leave && (
@@ -372,28 +531,89 @@ function ManageDay({ row, date, onDone }: { row: Row; date: string; onDone: () =
   );
 }
 
-export function MonthlyAttendanceReport({ founderId }: { founderId: string }) {
-  const load = useServerFn(getAttendanceReport);
-  const current = indiaAttendanceDate().slice(0, 7);
-  const [month, setMonth] = useState(current);
-  const query = useQuery({
-    queryKey: ["workspace-mvp", "founder", "attendance-report", founderId, month],
-    queryFn: () => load({ data: { month } }),
-    refetchInterval: 60_000,
-    retry: false,
-  });
+const shiftMonth = (month: string, by: number) => {
+  const [year, number] = month.split("-").map(Number) as [number, number];
+  return new Date(Date.UTC(year, number - 1 + by, 1)).toISOString().slice(0, 7);
+};
+const dayNames: Record<DayState, [string, string]> = {
+  present: ["Present", "P"],
+  late: ["Late", "P"],
+  half_day: ["Half day", "½"],
+  absent: ["Absent", "A"],
+  leave: ["Leave", "L"],
+  holiday: ["Holiday", "H"],
+  no_clock_out: ["No clock out", "?"],
+  none: ["", ""],
+};
+const dayTones: Record<DayState, string> = {
+  present: "is-good",
+  late: "is-good",
+  half_day: "is-good",
+  absent: "is-bad",
+  leave: "is-warn",
+  holiday: "",
+  no_clock_out: "is-warn",
+  none: "",
+};
+
+function MonthlyReport({
+  founderId,
+  month,
+  date,
+  onMonth,
+  onDay,
+}: {
+  founderId: string;
+  month: string;
+  date: string;
+  onMonth: (month: string) => void;
+  onDay: (date: string, memberId: string | null) => void;
+}) {
+  const today = indiaAttendanceDate();
+  const query = useReport(founderId, month);
+  const [memberId, setMemberId] = useState<string | null>(null);
+  const items = query.data?.items ?? [];
+  const member = items.find((item) => item.member_id === memberId);
+  const shown = member ? [member] : items;
+  const sum = (key: "present" | "absent" | "leave" | "noClockOut" | "minutes") =>
+    shown.reduce((total, item) => total + item[key], 0);
+  const [year, number] = month.split("-").map(Number) as [number, number];
+  const blanks = (new Date(Date.UTC(year, number - 1, 1)).getUTCDay() + 6) % 7;
+  const title = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(
+    new Date(`${month}-01T00:00:00Z`),
+  );
+  const dates = (items[0]?.days ?? []).map((day) => day.date);
   return (
-    <section className="space-y-4 workspace-panel" aria-label="Monthly report">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <h2 className="text-xl font-semibold">Monthly report</h2>
-        <Input
-          aria-label="Report month"
-          type="month"
-          className="w-auto"
-          max={current}
-          value={month}
-          onChange={(event) => setMonth(event.target.value || current)}
-        />
+    <section className="space-y-5 workspace-panel" aria-label="Monthly report">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-semibold">Monthly report</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {member ? member.name : "Whole team"}, {title}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="outline" aria-label="Previous month" onClick={() => onMonth(shiftMonth(month, -1))}>
+            <ChevronLeft />
+          </Button>
+          <Input
+            aria-label="Report month"
+            type="month"
+            className="w-auto"
+            max={today.slice(0, 7)}
+            value={month}
+            onChange={(event) => onMonth(event.target.value || today.slice(0, 7))}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            aria-label="Next month"
+            disabled={month >= today.slice(0, 7)}
+            onClick={() => onMonth(shiftMonth(month, 1))}
+          >
+            <ChevronRight />
+          </Button>
+        </div>
       </div>
       {query.isPending && (
         <p role="status" className="text-sm text-muted-foreground">
@@ -412,35 +632,102 @@ export function MonthlyAttendanceReport({ founderId }: { founderId: string }) {
       )}
       {query.data && (
         <>
-          <div className="overflow-x-auto rounded-xl border">
-            <table className="task-table w-full border-collapse text-left text-sm">
-              <thead className="bg-muted/60 text-xs text-muted-foreground">
-                <tr>
-                  {["Member", "Present", "Absent", "Leave", "No clock out", "Working hours"].map((name) => (
-                    <th key={name} className="px-3 py-3 font-semibold">
-                      {name}
-                    </th>
+          <div role="group" aria-label="Choose a member" className="member-tiles">
+            <button type="button" aria-pressed={!member} onClick={() => setMemberId(null)}>
+              <strong>Whole team</strong>
+              <span className="member-hours">{formatWorked(items.reduce((total, item) => total + item.minutes, 0))}</span>
+              <span>{items.length} members</span>
+            </button>
+            {items.map((item) => (
+              <button
+                key={item.member_id}
+                type="button"
+                aria-pressed={item.member_id === memberId}
+                onClick={() => setMemberId(item.member_id)}
+              >
+                <strong>{item.name}</strong>
+                <span className="member-hours">{formatWorked(item.minutes)}</span>
+                <span>
+                  {item.present} present, {item.absent} absent, {item.leave} leave
+                  {item.noClockOut > 0 && `, ${item.noClockOut} no clock out`}
+                </span>
+              </button>
+            ))}
+          </div>
+          <dl className="stat-row">
+            {(
+              [
+                ["Present", sum("present")],
+                ["Absent", sum("absent")],
+                ["Leave", sum("leave")],
+                ["No clock out", sum("noClockOut")],
+                ["Working hours", formatWorked(sum("minutes"))],
+              ] as const
+            ).map(([name, value]) => (
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="report-calendar">
+            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((name) => (
+              <span key={name} className={name === "Sun" ? "report-weekday text-destructive" : "report-weekday"}>
+                {name}
+              </span>
+            ))}
+            {Array.from({ length: blanks }, (_, index) => (
+              <span key={`blank-${index}`} aria-hidden="true" />
+            ))}
+            {dates.map((day, index) => {
+              const states = shown.map((item) => item.days[index]!);
+              const count = (test: (state: DayState) => boolean) => states.filter((entry) => test(entry.state)).length;
+              const own = states[0]!;
+              const lines = member
+                ? own.state === "none"
+                  ? []
+                  : [
+                      { long: dayNames[own.state][0], short: dayNames[own.state][1], tone: dayTones[own.state] },
+                      ...(own.minutes ? [{ long: formatWorked(own.minutes), short: `${Math.round(own.minutes / 60)}h`, tone: "" }] : []),
+                    ]
+                : [
+                    { n: count(wasPresent), name: "present", letter: "P", tone: "is-good" },
+                    { n: count((state) => state === "leave"), name: "leave", letter: "L", tone: "is-warn" },
+                    { n: count((state) => state === "absent"), name: "absent", letter: "A", tone: "is-bad" },
+                    { n: count((state) => state === "no_clock_out"), name: "no clock out", letter: "?", tone: "is-warn" },
+                  ]
+                    .filter((line) => line.n > 0)
+                    .map((line) => ({ long: `${line.n} ${line.name}`, short: `${line.n}${line.letter}`, tone: line.tone }));
+              const sunday = (blanks + index) % 7 === 6;
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  disabled={day > today}
+                  aria-pressed={day === date}
+                  aria-current={day === today ? "date" : undefined}
+                  aria-label={`${longDate(day)}: ${lines.map((line) => line.long).join(", ") || "nothing recorded"}`}
+                  className={`report-day ${sunday ? "is-sunday" : ""}`}
+                  onClick={() => onDay(day, memberId)}
+                >
+                  <span className="report-number">{index + 1}</span>
+                  {lines.map((line) => (
+                    <span key={line.long} className={`report-line ${line.tone}`}>
+                      <span className="hidden sm:inline">{line.long}</span>
+                      <span className="sm:hidden">{line.short}</span>
+                    </span>
                   ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y tabular-nums">
-                {query.data.items.map((row) => (
-                  <tr key={row.member_id}>
-                    <td className="px-3 py-3 font-semibold">{row.name}</td>
-                    <td data-label="Present" className="px-3 py-3">{row.present}</td>
-                    <td data-label="Absent" className="px-3 py-3">{row.absent}</td>
-                    <td data-label="Leave" className="px-3 py-3">{row.leave}</td>
-                    <td data-label="No clock out" className="px-3 py-3">{row.noClockOut}</td>
-                    <td data-label="Working hours" className="px-3 py-3 font-semibold">{formatWorked(row.minutes)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                </button>
+              );
+            })}
           </div>
           <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
-            Present includes late and half days. Leave includes requests waiting for approval. Absent
-            is a past working day with nothing recorded; Sundays are not counted. Days with no clock
-            out add no hours until you enter a clock out time under Manage.
+            {member
+              ? `Choose a day to change ${member.name}'s attendance.`
+              : "Choose a day to open it in Team attendance above, or choose a member to see their own calendar."}{" "}
+            <span className="sm:hidden">P is present, A absent, L leave, and ? no clock out. </span>
+            Present includes late and half days. Leave includes requests waiting for approval. Absent is a past
+            working day with nothing recorded, not counting Sundays. Days with no clock out add no hours.
           </p>
         </>
       )}

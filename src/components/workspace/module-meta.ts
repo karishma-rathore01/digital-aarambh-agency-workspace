@@ -43,7 +43,7 @@ export const moduleMeta = {
   },
   attendance: {
     label: "Attendance",
-    description: "Review attendance records by month.",
+    description: "Daily attendance, leave and monthly working hours.",
     icon: ClipboardCheck,
   },
   "team-work": {

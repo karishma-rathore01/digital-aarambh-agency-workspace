@@ -23,43 +23,61 @@ export function workedMinutes(from: string | null, to: string | null) {
 export const formatWorked = (minutes: number) =>
   `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 
+export type DayState =
+  | "present"
+  | "late"
+  | "half_day"
+  | "absent"
+  | "leave"
+  | "holiday"
+  | "no_clock_out"
+  /** Nothing to report: a Sunday, today before clock in, a future day, or before someone joined. */
+  | "none";
+export type ReportDay = { date: string; state: DayState; minutes: number };
+
 /**
- * Totals from the 1st of the month up to today.
+ * One entry for every date in the month.
  * - Absent: a finished working day with no record. Sundays, today and days before `from` never count.
  * - Leave: recorded leave, plus requests still waiting for approval.
- * - A finished day with no clock out is counted on its own, because its hours are unknown.
+ * - A finished day with no clock out is kept apart, because its hours are unknown.
  */
-export function monthTotals(input: {
+export function monthDays(input: {
   month: string;
   today: string;
   from: string;
   days: AttendanceDay[];
   leaves: LeaveSpan[];
-}): AttendanceTotals {
+}): ReportDay[] {
   const { month, today, from, leaves } = input;
   const byDate = new Map(input.days.map((day) => [day.date, day]));
-  const totals: AttendanceTotals = { present: 0, absent: 0, leave: 0, noClockOut: 0, minutes: 0 };
   const [year, monthNumber] = month.split("-").map(Number) as [number, number];
   const length = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
-  for (let number = 1; number <= length; number += 1) {
-    const date = `${month}-${String(number).padStart(2, "0")}`;
-    if (date > today) break;
+  return Array.from({ length }, (_, index): ReportDay => {
+    const date = `${month}-${String(index + 1).padStart(2, "0")}`;
     const day = byDate.get(date);
+    const entry = (state: DayState, minutes = 0): ReportDay => ({ date, state, minutes });
+    if (date > today) return entry("none");
     if (day) {
-      if (missingAttendanceClockOut(day, today)) totals.noClockOut += 1;
-      else if (["present", "late", "half_day"].includes(day.status)) {
-        totals.present += 1;
-        totals.minutes += workedMinutes(day.clock_in_at, day.clock_out_at);
-      } else if (day.status === "leave") totals.leave += 1;
-      else if (day.status === "absent") totals.absent += 1;
-    } else if (leaves.some((leave) => leave.start_date <= date && leave.end_date >= date))
-      totals.leave += 1;
-    else if (
-      date < today &&
-      date >= from &&
-      new Date(Date.UTC(year, monthNumber - 1, number)).getUTCDay() !== 0
-    )
-      totals.absent += 1;
-  }
-  return totals;
+      if (missingAttendanceClockOut(day, today)) return entry("no_clock_out");
+      if (["present", "late", "half_day"].includes(day.status))
+        return entry(day.status as DayState, workedMinutes(day.clock_in_at, day.clock_out_at));
+      return entry(["leave", "absent", "holiday"].includes(day.status) ? (day.status as DayState) : "none");
+    }
+    if (leaves.some((leave) => leave.start_date <= date && leave.end_date >= date)) return entry("leave");
+    const sunday = new Date(Date.UTC(year, monthNumber - 1, index + 1)).getUTCDay() === 0;
+    return entry(date < today && date >= from && !sunday ? "absent" : "none");
+  });
+}
+
+export const wasPresent = (state: DayState) => ["present", "late", "half_day"].includes(state);
+
+export function monthTotals(days: ReportDay[]): AttendanceTotals {
+  const count = (test: (state: DayState) => boolean) => days.filter((day) => test(day.state)).length;
+  return {
+    present: count(wasPresent),
+    absent: count((state) => state === "absent"),
+    leave: count((state) => state === "leave"),
+    noClockOut: count((state) => state === "no_clock_out"),
+    minutes: days.reduce((sum, day) => sum + day.minutes, 0),
+  };
 }
