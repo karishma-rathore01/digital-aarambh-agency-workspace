@@ -2,6 +2,7 @@ import { createFileRoute, getRouteApi, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { FounderInbox, SubmitToFounder } from "@/components/workspace/founder-submissions";
 import { FounderAttendance } from "@/components/workspace/founder-attendance";
+import { AttendanceNote } from "@/components/workspace/attendance-note";
 import { OfficeAttendance } from "@/components/workspace/office-attendance";
 import { OfficeNetwork } from "@/components/workspace/office-network";
 import { UrgentWork } from "@/components/workspace/team-operations-dashboard";
@@ -77,6 +78,7 @@ function Index() {
           </div>
         </div>
       </section>
+      {role === "member" && <AttendanceNote />}
       {role === "member" && (
         <div className="grid items-start gap-5 xl:grid-cols-2">
           <OfficeAttendance memberId={user.id} />

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ list: vi.fn(), report: vi.fn(), save: vi.fn(), review: vi.fn() }));
+const api = vi.hoisted(() => ({ list: vi.fn(), report: vi.fn(), save: vi.fn(), review: vi.fn(), note: vi.fn(), saveNote: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@tanstack/react-router", () => ({ Link: () => null }));
 vi.mock("@/lib/workspace-mvp.functions", () => ({
@@ -11,14 +11,17 @@ vi.mock("@/lib/workspace-mvp.functions", () => ({
   saveWorkspaceAttendanceDay: api.save,
   reviewWorkspaceLeave: api.review,
   deleteWorkspaceLeave: vi.fn(),
+  getAttendanceNote: api.note,
+  saveAttendanceNote: api.saveNote,
 }));
 vi.mock("@/components/workspace/delete-record-button", () => ({ DeleteRecordButton: () => null }));
 import { FounderAttendance } from "@/components/workspace/founder-attendance";
 import { indiaAttendanceDate } from "@/lib/workspace-mvp";
+import { choose, openEdit } from "./choose";
 import { monthDays, monthTotals } from "@/lib/attendance-report";
 
 const today = indiaAttendanceDate();
-const base = { id: null, recorded: null, reason: null, leave: null, clock_in_at: null, clock_out_at: null, status: "unmarked" };
+const base = { joinedOn: "2026-01-01", id: null, recorded: null, reason: null, leave: null, clock_in_at: null, clock_out_at: null, status: "unmarked" };
 const clockIn = new Date(Date.now() - 60 * 60_000).toISOString();
 const person = (member_id: string, name: string) => {
   const days = monthDays({
@@ -34,6 +37,8 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   api.save.mockResolvedValue(undefined);
   api.review.mockResolvedValue(undefined);
+  api.note.mockResolvedValue({ note: "Office closes at 6 pm" });
+  api.saveNote.mockResolvedValue(undefined);
   api.list.mockResolvedValue({
     date: today,
     items: [
@@ -52,18 +57,40 @@ beforeEach(() => {
 });
 
 describe("Founder attendance", () => {
-  it("marks leave, clocks out and approves leave directly from the row", async () => {
-    fireEvent.click((await row("Neha")).getByRole("button", { name: "Leave: Neha" }));
+  it("marks leave, clocks out and approves leave from each member's Edit menu", async () => {
+    await choose("Neha", "On leave");
     await vi.waitFor(() =>
-      expect(api.save.mock.calls[0]![0].data).toEqual({ member_id: "n", date: today, status: "leave", seen: null }));
-    fireEvent.click((await row("Priya")).getByRole("button", { name: "Clock out: Priya" }));
+      expect(api.save.mock.calls[0]![0].data).toMatchObject({ member_id: "n", date: today, status: "leave", seen: null }));
+    await choose("Priya", "Clock out now");
     await vi.waitFor(() =>
       expect(api.save.mock.calls[1]![0].data).toMatchObject({
         member_id: "p", status: "present", seen: { clock_in_at: clockIn, clock_out_at: null },
       }));
-    fireEvent.click((await row("Karan")).getByRole("button", { name: "Approve: Karan" }));
+    await choose("Karan", "Approve leave");
     await vi.waitFor(() =>
       expect(api.review.mock.calls[0]![0].data).toEqual({ id: "v", decision: "approved" }));
+  });
+
+  it("offers the same options for everyone, and disables the ones that cannot apply", async () => {
+    await openEdit("Neha");
+    expect(screen.getByRole("menuitem", { name: "Clock out now" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "Clock in now" })).not.toHaveAttribute("aria-disabled");
+    expect(screen.queryByRole("menuitem", { name: "Delete record" })).not.toBeInTheDocument();
+  });
+
+  it("asks before leave would remove recorded times", async () => {
+    await choose("Priya", "On leave");
+    expect(await screen.findByRole("dialog", { name: "Priya" })).toHaveTextContent("removes the recorded clock in");
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
+  it("lets the Founder change the note everyone sees", async () => {
+    expect(await screen.findByText("Office closes at 6 pm")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Edit attendance note" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Note for everyone" }), { target: { value: "Holiday on Friday" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await vi.waitFor(() =>
+      expect(api.saveNote.mock.calls[0]![0]).toEqual({ data: { note: "Holiday on Friday" } }));
   });
 
   it("opens the chosen day for every member below the calendar", async () => {

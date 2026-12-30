@@ -3,7 +3,10 @@ import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { addMonths, endOfMonth, format, startOfMonth } from "date-fns";
-import { ChevronLeft, ChevronRight, Plus, Sparkles, Search, LayoutGrid, List, ChevronDown } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Sparkles, Search, LayoutGrid, List, ChevronDown,
+  FileText,
+  Trash2,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -45,7 +48,9 @@ import { moduleMeta } from "./module-meta";
 import { useWorkspaceRole } from "./workspace-role";
 import { ClientDetails } from "./client-details";
 import { FounderAttendance } from "./founder-attendance";
+import { AttendanceNote } from "./attendance-note";
 import { MemberDetails } from "./member-details";
+import { RecordMenu } from "./record-menu";
 import { OfficeAttendance } from "./office-attendance";
 import { OfficeNetwork } from "./office-network";
 import { DeleteRecordButton } from "./delete-record-button";
@@ -85,6 +90,9 @@ const message = (error: unknown) => (error instanceof Error ? error.message : "P
 const chooseClass =
   "min-h-11 w-full min-w-0 rounded-md border bg-background px-2 text-base sm:text-sm focus-visible:ring-2 focus-visible:ring-ring";
 
+const savingId = (variables: unknown) =>
+  (variables as { data?: { id?: string } } | undefined)?.data?.id;
+
 export function WorkspaceModule({ module }: { module: Module }) {
   const role = useWorkspaceRole();
   const { user } = accountRoute.useRouteContext();
@@ -92,6 +100,8 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [open, setOpen] = useState(false);
   const [defaultAssignee,setDefaultAssignee]=useState("");
+  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [clientSearch, setClientSearch] = useState("");
   const [layout, setLayout] = useState<"grid"|"list">("grid");
   const [filter, setFilter] = useState("");
@@ -231,7 +241,20 @@ export function WorkspaceModule({ module }: { module: Module }) {
           {module !== "calendar" && <span className="workspace-icon shrink-0"><meta.icon className="size-4"/></span>}
           <h3 className="min-w-0 flex-1 break-words font-semibold">
             {module === "team" ? (
-              <MemberDetails id={item.id} name={item.title} />
+              <MemberDetails
+                id={item.id}
+                name={item.title}
+                open={detailsId === item.id}
+                onOpenChange={(next) => setDetailsId(next ? item.id : null)}
+              />
+            ) : module === "clients" ? (
+              <ClientDetails
+                id={item.id}
+                title={item.title}
+                founder={isFounder}
+                open={detailsId === item.id}
+                onOpenChange={(next) => setDetailsId(next ? item.id : null)}
+              />
             ) : module === "attendance" ? (
               assignee || "My attendance"
             ) : (
@@ -255,35 +278,10 @@ export function WorkspaceModule({ module }: { module: Module }) {
             {item.date && <span>Due: {format(new Date(`${item.date}T12:00:00`), "dd MMM yyyy")}</span>}
           </div>
         )}
-        {item.status && module !== "pipeline" && module !== "tasks" &&
-          (options.length ? (
-            <select
-              className={`${chooseClass} mt-3`}
-              aria-label={`Status for ${item.title}`}
-              value={item.status}
-              disabled={change.isPending}
-              onChange={(event) => {
-                const parsed = updateSchema.safeParse({
-                  module,
-                  id: item.id,
-                  status: event.target.value,
-                });
-                if (parsed.success) change.mutate({ data: parsed.data });
-              }}
-            >
-              {options.map((value) => (
-                <option key={value} value={value}>
-                  {label(value)}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span className="mt-2 inline-block rounded-full bg-secondary px-2 py-1 text-xs">
-              {label(item.status)}
-            </span>
-          ))}
-        {module === "clients" && (
-          <ClientDetails id={item.id} title={item.title} founder={isFounder} />
+        {item.status && module !== "pipeline" && module !== "tasks" && (
+          <span className="mt-2 inline-block rounded-full bg-secondary px-2.5 py-1 text-xs font-medium">
+            {label(item.status)}
+          </span>
         )}
         {module === "attendance" && (item.clock_in_at || item.clock_out_at) && (
           <p className="mt-2 text-sm">
@@ -295,22 +293,66 @@ export function WorkspaceModule({ module }: { module: Module }) {
               .join(" · ")}
           </p>
         )}
-        {isFounder && module === "pipeline" && (
-          <div className="mt-3 space-y-1">
-            <Label htmlFor={`assignment-${item.id}`}>Assigned to</Label>
-            <select id={`assignment-${item.id}`} className={chooseClass}
-              disabled={assignment.isPending} value={item.assignee_id ?? ""}
-              onChange={(event) => assignment.mutate({ data: {
-                module, id: item.id, assignee_id: event.target.value || null,
-              } })}>
-              <option value="">Unassigned</option>
-              {data.people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-            </select>
-          </div>
-        )}
-        {(isFounder || module === "calendar") && module !== "attendance" && (
+        {module !== "attendance" && (
           <div className="mt-3">
-            <DeleteRecordButton module={module} id={item.id} name={item.title} />
+            <RecordMenu
+              name={item.title}
+              busy={
+                (change.isPending && savingId(change.variables) === item.id) ||
+                (assignment.isPending && savingId(assignment.variables) === item.id)
+              }
+              groups={[
+                (module === "team" || module === "clients") && {
+                  actions: [
+                    {
+                      label: module === "team" ? "Details, role and dates" : "Details, counts and notes",
+                      icon: FileText,
+                      run: () => setDetailsId(item.id),
+                    },
+                  ],
+                },
+                {
+                  title: "Status",
+                  actions: options.map((value) => ({
+                    label: label(value),
+                    current: value === item.status,
+                    run: () => {
+                      const parsed = updateSchema.safeParse({ module, id: item.id, status: value });
+                      if (parsed.success) change.mutate({ data: parsed.data });
+                    },
+                  })),
+                },
+                isFounder &&
+                  module === "pipeline" && {
+                    title: "Assigned to",
+                    actions: [{ id: null, name: "Unassigned" }, ...data.people].map((person) => ({
+                      label: person.name,
+                      current: (item.assignee_id ?? null) === person.id,
+                      run: () =>
+                        assignment.mutate({ data: { module, id: item.id, assignee_id: person.id } }),
+                    })),
+                  },
+                (isFounder || module === "calendar") && {
+                  actions: [
+                    {
+                      label: module === "team" ? "Remove access" : "Delete",
+                      icon: Trash2,
+                      danger: true,
+                      run: () => setDeleting(item.id),
+                    },
+                  ],
+                },
+              ]}
+            />
+            {deleting === item.id && (
+              <DeleteRecordButton
+                module={module}
+                id={item.id}
+                name={item.title}
+                open
+                onOpenChange={(next) => !next && setDeleting(null)}
+              />
+            )}
           </div>
         )}
       </article>
@@ -366,6 +408,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
         </p>
       )}
 
+      {module === "attendance" && role === "member" && <AttendanceNote />}
       {module === "attendance" && (
         <div className={role === "member" ? "grid items-start gap-5 xl:grid-cols-2" : "space-y-5"}>
           {role === "member" && <OfficeAttendance memberId={user.id} />}

@@ -2,7 +2,17 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  CalendarOff,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  LogIn,
+  LogOut,
+  Trash2,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +39,8 @@ import {
   statusHasTimes,
 } from "@/lib/workspace-mvp";
 import { formatWorked, wasPresent, workedMinutes, type DayState } from "@/lib/attendance-report";
+import { AttendanceNote } from "./attendance-note";
+import { RecordMenu } from "./record-menu";
 import { leaveDates } from "./take-leave";
 
 type Row = Awaited<ReturnType<typeof listFounderAttendanceSummary>>["items"][number];
@@ -49,8 +61,17 @@ const statusNames: Record<string, string> = {
   leave: "On leave",
   holiday: "Holiday",
   unmarked: "Not recorded yet",
+  not_joined: "Not joined yet",
 };
 function statusOf(row: Row) {
+  if (row.status === "not_joined")
+    return {
+      name: "Not joined yet",
+      note: row.id
+        ? `Recorded before the joining date, ${longDate(row.joinedOn)}, so it is not counted`
+        : `Joins ${longDate(row.joinedOn)}`,
+      tone: "status-pill is-quiet",
+    };
   const noClockOut = row.reason !== null;
   return {
     name: noClockOut ? "No clock out" : (statusNames[row.status] ?? row.status),
@@ -103,6 +124,7 @@ export function FounderAttendance({ founderId, history = true }: { founderId: st
   const [view, setView] = useState<"day" | "month">("day");
   const [memberId, setMemberId] = useState("");
   const [managing, setManaging] = useState<string | null>(null);
+  const [preset, setPreset] = useState<Status | undefined>();
   const [now, setNow] = useState(() => new Date());
   const section = useRef<HTMLElement>(null);
   const month = date.slice(0, 7);
@@ -124,6 +146,7 @@ export function FounderAttendance({ founderId, history = true }: { founderId: st
   const openMonth = (next: string) => setDate(next === today.slice(0, 7) ? today : `${next}-01`);
   return (
     <section ref={section} className="scroll-mt-20 space-y-5 workspace-panel" aria-label="Team attendance">
+      <AttendanceNote editable />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold">Team attendance</h2>
@@ -200,6 +223,7 @@ export function FounderAttendance({ founderId, history = true }: { founderId: st
           onDay={(day) => {
             setDate(day);
             setView("day");
+            setPreset(undefined);
             if (member) setManaging(member.member_id);
           }}
         />
@@ -245,7 +269,11 @@ export function FounderAttendance({ founderId, history = true }: { founderId: st
         </p>
       )}
       {view === "day" && query.data && (
-        <DayTable rows={rows} date={date} today={today} now={now} onManage={setManaging} />
+        <DayTable rows={rows} date={date} today={today} now={now} onManage={(id, status) => {
+            setPreset(status);
+            setManaging(id);
+          }}
+        />
       )}
       {view === "month" && report.data && (
         <MonthTable
@@ -263,6 +291,7 @@ export function FounderAttendance({ founderId, history = true }: { founderId: st
               key={`${managed.member_id}-${date}`}
               latest={managed}
               date={date}
+              preset={preset}
               onDone={() => setManaging(null)}
             />
           ) : (
@@ -302,11 +331,11 @@ function DayTable({
   date: string;
   today: string;
   now: Date;
-  onManage: (memberId: string) => void;
+  onManage: (memberId: string, status?: Status) => void;
 }) {
-  const running = (row: Row) => Boolean(row.clock_in_at) && !row.clock_out_at && !row.reason && date === today;
+  const running = (row: Row) => row.status !== "not_joined" && Boolean(row.clock_in_at) && !row.clock_out_at && !row.reason && date === today;
   const minutes = (row: Row) =>
-    row.reason ? 0 : workedMinutes(row.clock_in_at, row.clock_out_at ?? (running(row) ? now.toISOString() : null));
+    row.reason || row.status === "not_joined" ? 0 : workedMinutes(row.clock_in_at, row.clock_out_at ?? (running(row) ? now.toISOString() : null));
   const count = (test: (row: Row) => boolean) => String(rows.filter(test).length);
   const summary = [
     ["Present", count((row) => wasPresent(row.status as DayState))],
@@ -329,7 +358,7 @@ function DayTable({
       </dl>
       <div className="overflow-x-auto rounded-xl border">
         <table className="task-table w-full border-collapse text-left text-sm">
-          {headings(["Member", "Status", "Clock in", "Clock out", "Working hours", "Manage"])}
+          {headings(["Member", "Status", "Clock in", "Clock out", "Working hours", "Edit"])}
           <tbody className="divide-y">
             {rows.map((row) => {
               const status = statusOf(row);
@@ -360,7 +389,13 @@ function DayTable({
                     </span>
                   </td>
                   <td className="px-3 py-3">
-                    <RowActions row={row} date={date} running={running(row)} onManage={() => onManage(row.member_id)} />
+                    <RowActions
+                      row={row}
+                      date={date}
+                      today={date === today}
+                      running={running(row)}
+                      onManage={(status) => onManage(row.member_id, status)}
+                    />
                   </td>
                 </tr>
               );
@@ -422,21 +457,27 @@ function MonthTable({ items, onOpen }: { items: Report; onOpen: (memberId: strin
   );
 }
 
-/** The next likely step for each member is one tap; everything else is under Manage. */
+type Status = (typeof attendanceStatuses)[number];
+
+/** Every action for one member on one day, in the same Edit menu used across the workspace. */
 function RowActions({
   row,
   date,
+  today,
   running,
   onManage,
 }: {
   row: Row;
   date: string;
+  today: boolean;
   running: boolean;
-  onManage: () => void;
+  /** Opens the full form, with a status already chosen when one is given. */
+  onManage: (status?: Status) => void;
 }) {
   const refresh = useAttendanceRefresh();
   const save = useServerFn(saveWorkspaceAttendanceDay);
   const review = useServerFn(reviewWorkspaceLeave);
+  const [deleting, setDeleting] = useState(false);
   const mark = useMutation({
     mutationFn: save,
     onSuccess: async () => {
@@ -451,64 +492,133 @@ function RowActions({
       await refresh();
     },
   });
-  const busy = mark.isPending || decide.isPending;
   const failure = mark.error ?? decide.error;
   const pending = row.leave?.status === "pending" ? row.leave : null;
-  const set = (status: "leave" | "absent") =>
-    mark.mutate({ data: { member_id: row.member_id, date, status, seen: null } });
-  const action = (name: string, run: () => void, primary = false) => (
-    <Button
-      type="button"
-      size="sm"
-      variant={primary ? "default" : "outline"}
-      className="min-h-10"
-      aria-label={`${name}: ${row.name}`}
-      disabled={busy}
-      onClick={run}
-    >
-      {name}
-    </Button>
-  );
+  const seen = row.id ? { clock_in_at: row.clock_in_at, clock_out_at: row.clock_out_at } : null;
+  const now = () => attendanceInputTime(new Date().toISOString());
+  // Recorded times would be lost as leave or absent, so that case is confirmed in the form.
+  const set = (status: Status) => () =>
+    row.clock_in_at && !statusHasTimes(status)
+      ? onManage(status)
+      : mark.mutate({
+          data: {
+            member_id: row.member_id,
+            date,
+            status,
+            clockIn: attendanceInputTime(row.clock_in_at) || undefined,
+            clockOut: attendanceInputTime(row.clock_out_at) || undefined,
+            seen,
+          },
+        });
+  const current = (status: Status) => row.recorded === status;
   return (
-    <div>
-      <div className="flex flex-wrap gap-1.5">
-        {pending && (
-          <>
-            {action("Approve", () => decide.mutate({ data: { id: pending.id, decision: "approved" } }), true)}
-            {action("Reject", () => decide.mutate({ data: { id: pending.id, decision: "rejected" } }))}
-          </>
-        )}
-        {running &&
-          action("Clock out", () =>
-            mark.mutate({
-              data: {
-                member_id: row.member_id,
-                date,
-                status: (row.recorded ?? "present") as (typeof attendanceStatuses)[number],
-                clockIn: attendanceInputTime(row.clock_in_at),
-                clockOut: attendanceInputTime(new Date().toISOString()),
-                seen: { clock_in_at: row.clock_in_at, clock_out_at: row.clock_out_at },
+    <>
+      <RecordMenu
+        name={row.name}
+        busy={mark.isPending || decide.isPending}
+        highlight={Boolean(pending) || row.reason !== null}
+        error={failure && text(failure)}
+        groups={[
+          pending && {
+            title: "Leave request",
+            actions: [
+              {
+                label: "Approve leave",
+                icon: Check,
+                run: () => decide.mutate({ data: { id: pending.id, decision: "approved" } }),
               },
-            }),
-          )}
-        {!row.id && !pending && (
-          <>
-            {action("Leave", () => set("leave"))}
-            {row.status === "unmarked" && action("Absent", () => set("absent"))}
-          </>
-        )}
-        {action(row.reason ? "Add clock out" : row.id || pending ? "Manage" : "Add times", onManage, Boolean(row.reason))}
-      </div>
-      {failure && (
-        <p role="alert" className="mt-1 max-w-56 text-xs text-destructive">
-          {text(failure)}
-        </p>
+              {
+                label: "Reject leave",
+                icon: X,
+                run: () => decide.mutate({ data: { id: pending.id, decision: "rejected" } }),
+              },
+            ],
+          },
+          {
+            title: "Time",
+            actions: [
+              today && {
+                label: "Clock in now",
+                icon: LogIn,
+                disabled: Boolean(row.clock_in_at) || row.status === "leave",
+                run: () =>
+                  mark.mutate({
+                    data: { member_id: row.member_id, date, status: "present", clockIn: now(), seen },
+                  }),
+              },
+              today && {
+                label: "Clock out now",
+                icon: LogOut,
+                disabled: !running,
+                run: () =>
+                  mark.mutate({
+                    data: {
+                      member_id: row.member_id,
+                      date,
+                      status: (row.recorded ?? "present") as Status,
+                      clockIn: attendanceInputTime(row.clock_in_at),
+                      clockOut: now(),
+                      seen,
+                    },
+                  }),
+              },
+              {
+                label: row.reason ? "Add clock out time" : row.clock_in_at ? "Edit times" : "Add times",
+                icon: Clock,
+                run: () => onManage(row.recorded && statusHasTimes(row.recorded) ? undefined : "present"),
+              },
+            ],
+          },
+          {
+            title: "Mark as",
+            actions: (["leave", "absent", "half_day", "holiday"] as const).map((status) => ({
+              label: statusNames[status]!,
+              current: current(status),
+              run: set(status),
+            })),
+          },
+          {
+            actions: [
+              row.leave?.status === "approved" && {
+                label: "Manage approved leave",
+                icon: CalendarOff,
+                run: () => onManage(),
+              },
+              row.id !== null && {
+                label: "Delete record",
+                icon: Trash2,
+                danger: true,
+                run: () => setDeleting(true),
+              },
+            ],
+          },
+        ]}
+      />
+      {deleting && row.id && (
+        <DeleteRecordButton
+          module="attendance"
+          id={row.id}
+          name={row.name}
+          date={date}
+          open
+          onOpenChange={setDeleting}
+        />
       )}
-    </div>
+    </>
   );
 }
 
-function ManageDay({ latest, date, onDone }: { latest: Row; date: string; onDone: () => void }) {
+function ManageDay({
+  latest,
+  date,
+  preset,
+  onDone,
+}: {
+  latest: Row;
+  date: string;
+  preset: Status | undefined;
+  onDone: () => void;
+}) {
   // Keep what was on screen when this opened, so a background refresh cannot hide a newer clock out.
   const [row] = useState(latest);
   const refresh = useAttendanceRefresh();
@@ -516,7 +626,7 @@ function ManageDay({ latest, date, onDone }: { latest: Row; date: string; onDone
   const review = useServerFn(reviewWorkspaceLeave);
   const remove = useServerFn(deleteWorkspaceLeave);
   const [status, setStatus] = useState<string>(
-    row.recorded ?? (["unmarked", "absent"].includes(row.status) ? "present" : row.status),
+    preset ?? row.recorded ?? (["unmarked", "absent", "not_joined"].includes(row.status) ? "present" : row.status),
   );
   const done = (message: string) => async () => {
     toast.success(message);

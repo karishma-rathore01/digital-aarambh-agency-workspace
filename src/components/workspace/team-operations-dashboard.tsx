@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, Pin, PinOff } from "lucide-react";
+import { AlertTriangle, CircleCheck, Pin, PinOff, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,6 +14,7 @@ import {
 import { urgentCreateSchema } from "@/lib/workspace-mvp";
 import { useWorkspaceRole } from "./workspace-role";
 import { DeleteRecordButton } from "./delete-record-button";
+import { RecordMenu } from "./record-menu";
 
 export function UrgentWork() {
   const role = useWorkspaceRole();
@@ -23,6 +24,7 @@ export function UrgentWork() {
   const resolve = useServerFn(resolveWorkspaceUrgent);
   const pin = useServerFn(pinWorkspaceUrgent);
   const [open, setOpen] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [validation, setValidation] = useState("");
   const key = ["workspace-mvp", "urgent", role];
   const query = useQuery({
@@ -139,17 +141,40 @@ export function UrgentWork() {
             {notice.due_on && <p className="text-xs text-muted-foreground">Due {notice.due_on}</p>}
           </div>
           {role === "founder" && (
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant={notice.is_pinned ? "secondary" : "outline"}
-                disabled={togglePin.isPending}
-                onClick={() => togglePin.mutate({ data: { id: notice.id, pinned: !notice.is_pinned } })}>
-                {notice.is_pinned ? <PinOff className="mr-1 size-3" /> : <Pin className="mr-1 size-3" />}
-                {notice.is_pinned ? "Unpin" : "Pin"}
-              </Button>
-              <Button size="sm" variant="outline" disabled={close.isPending}
-                onClick={() => close.mutate({ data: { id: notice.id } })}>Resolve</Button>
-              <DeleteRecordButton module="urgent" id={notice.id} name={notice.title} />
-            </div>
+            <RecordMenu
+              name={notice.title}
+              busy={togglePin.isPending || close.isPending}
+              groups={[
+                {
+                  actions: [
+                    {
+                      label: notice.is_pinned ? "Unpin" : "Pin to top",
+                      icon: notice.is_pinned ? PinOff : Pin,
+                      run: () => togglePin.mutate({ data: { id: notice.id, pinned: !notice.is_pinned } }),
+                    },
+                    {
+                      label: "Mark resolved",
+                      icon: CircleCheck,
+                      run: () => close.mutate({ data: { id: notice.id } }),
+                    },
+                  ],
+                },
+                {
+                  actions: [
+                    { label: "Delete", icon: Trash2, danger: true, run: () => setDeleting(notice.id) },
+                  ],
+                },
+              ]}
+            />
+          )}
+          {deleting === notice.id && (
+            <DeleteRecordButton
+              module="urgent"
+              id={notice.id}
+              name={notice.title}
+              open
+              onOpenChange={(next) => !next && setDeleting(null)}
+            />
           )}
         </div>
       ))}

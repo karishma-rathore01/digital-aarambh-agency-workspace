@@ -38,6 +38,7 @@ export type ReportDay = { date: string; state: DayState; minutes: number };
 /**
  * One entry for every date in the month.
  * - Absent: a finished working day with no record. Sundays, today and days before `from` never count.
+ * - Nothing before `joined` counts, even if a record exists: attendance and hours start that day.
  * - Leave: recorded leave, plus requests still waiting for approval.
  * - A finished day with no clock out is kept apart, because its hours are unknown.
  */
@@ -45,10 +46,11 @@ export function monthDays(input: {
   month: string;
   today: string;
   from: string;
+  joined?: string | undefined;
   days: AttendanceDay[];
   leaves: LeaveSpan[];
 }): ReportDay[] {
-  const { month, today, from, leaves } = input;
+  const { month, today, from, joined = "", leaves } = input;
   const byDate = new Map(input.days.map((day) => [day.date, day]));
   const [year, monthNumber] = month.split("-").map(Number) as [number, number];
   const length = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
@@ -56,7 +58,7 @@ export function monthDays(input: {
     const date = `${month}-${String(index + 1).padStart(2, "0")}`;
     const day = byDate.get(date);
     const entry = (state: DayState, minutes = 0): ReportDay => ({ date, state, minutes });
-    if (date > today) return entry("none");
+    if (date > today || date < joined) return entry("none");
     if (day) {
       if (missingAttendanceClockOut(day, today)) return entry("no_clock_out");
       if (["present", "late", "half_day"].includes(day.status))

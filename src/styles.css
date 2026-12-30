@@ -820,3 +820,12 @@ a.workspace-metric:hover,
 .stat-row.is-three dd {
   font-size: 1.2rem;
 }
+.attendance-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.9rem 1.1rem;
+  border-radius: 0.75rem;
+  background: var(--primary-soft);
+}

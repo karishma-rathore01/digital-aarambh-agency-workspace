@@ -2,11 +2,12 @@ import { useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Bell, ClipboardList, Trash2 } from "lucide-react";
+import { Bell, Check, ClipboardList, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { RecordMenu } from "./record-menu";
 import { useWorkspaceRole } from "./workspace-role";
 import { SalesActivityTracker } from "./sales-activity-tracker";
 import {
@@ -180,21 +181,23 @@ export function LeaveApplications({founder}:{founder:boolean}) {
       {query.data?.map(item=><article key={item.id} className="rounded-lg border p-3 text-sm">
         <p className="font-semibold">{founder?`${item.name} · `:""}{item.start_date} – {item.end_date}</p>
         <p className="break-words">{item.reason}</p><p className="mt-1 capitalize text-muted-foreground">{item.status}</p>
-        {founder&&<div className="mt-2 flex justify-end">
-          <Button type="button" size="sm" variant="destructive" disabled={deleteMutation.isPending}
-            aria-label={`Delete leave request for ${item.name}`}
-            onClick={()=>{
+        {founder&&<div className="mt-2"><RecordMenu
+          name={`${item.name}'s leave`}
+          highlight={item.status==="pending"}
+          busy={(decide.isPending&&(decide.variables as {data:{id:string}}|undefined)?.data.id===item.id)||(deleteMutation.isPending&&(deleteMutation.variables as {data:{id:string}}|undefined)?.data.id===item.id)}
+          groups={[
+            item.status==="pending"&&{actions:[
+              {label:"Approve leave",icon:Check,run:()=>decide.mutate({data:{id:item.id,decision:"approved"}})},
+              {label:"Reject leave",icon:X,run:()=>decide.mutate({data:{id:item.id,decision:"rejected"}})},
+            ]},
+            {actions:[{label:"Delete",icon:Trash2,danger:true,run:()=>{
               const note=item.status==="approved"
                 ? "This also removes the approved leave attendance for these dates if unchanged."
                 : "This removes the leave request permanently.";
               if(window.confirm(`Delete ${item.name}'s leave (${item.start_date} – ${item.end_date})?\n${note}`))
                 deleteMutation.mutate({data:{id:item.id}});
-            }}><Trash2 className="mr-1 size-4"/>Delete</Button>
-        </div>}
-        {founder&&item.status==="pending"&&<div className="mt-2 flex gap-2">
-          <Button size="sm" disabled={decide.isPending} onClick={()=>decide.mutate({data:{id:item.id,decision:"approved"}})}>Approve</Button>
-          <Button size="sm" variant="outline" disabled={decide.isPending} onClick={()=>decide.mutate({data:{id:item.id,decision:"rejected"}})}>Reject</Button>
-        </div>}
+            }}]},
+          ]}/></div>}
       </article>)}
     </div>
     {decide.isError&&<p role="alert" className="text-sm text-destructive">Could not review this leave. It may overlap recorded attendance.</p>}

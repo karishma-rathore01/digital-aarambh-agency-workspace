@@ -23,8 +23,19 @@ export function DeleteRecordButton({
   name,
   date,
   compact = false,
-}: DeleteWorkspaceRecord & { name: string; date?: string | null | undefined; compact?: boolean }) {
-  const [open, setOpen] = useState(false);
+  open: controlled,
+  onOpenChange,
+}: DeleteWorkspaceRecord & {
+  name: string;
+  date?: string | null | undefined;
+  compact?: boolean;
+  /** Pass both to open the confirmation from an Edit menu instead of its own button. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const [own, setOwn] = useState(false);
+  const open = controlled ?? own;
+  const setOpen = onOpenChange ?? setOwn;
   const remove = useServerFn(removeWorkspaceRecord);
   const client = useQueryClient();
   const kind = {
@@ -63,6 +74,7 @@ export function DeleteRecordButton({
         setOpen(next);
       }}
     >
+      {controlled === undefined && (
       <AlertDialogTrigger asChild>
         <Button
           type="button"
@@ -75,6 +87,7 @@ export function DeleteRecordButton({
           {!compact && shortAction}
         </Button>
       </AlertDialogTrigger>
+      )}
       <AlertDialogContent className="max-h-[calc(100dvh_-_1rem)] w-[calc(100%_-_1rem)] overflow-y-auto rounded-xl p-4 sm:p-6">
         <AlertDialogHeader>
           <AlertDialogTitle>

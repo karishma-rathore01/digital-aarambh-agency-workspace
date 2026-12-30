@@ -31,12 +31,18 @@ export function ClientDetails({
   id,
   title,
   founder,
+  open: controlled,
+  onOpenChange,
 }: {
   id: string;
   title: string;
   founder: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [own, setOwn] = useState(false);
+  const open = controlled ?? own;
+  const setOpen = onOpenChange ?? setOwn;
   const list = useServerFn(getWorkspaceClient);
   const client = useQueryClient();
   const key = ["workspace-mvp", "client-details", id, founder];
@@ -50,14 +56,9 @@ export function ClientDetails({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button
-          className="mt-3 min-h-11 w-full justify-start sm:w-auto"
-          variant="outline"
-          aria-label={`Open ${title} details and notes`}
-        >
-          <FileText aria-hidden="true" />
-          Details &amp; notes
-        </Button>
+        <button type="button" className="member-link" aria-label={`Open ${title} details and notes`}>
+          {title}
+        </button>
       </DialogTrigger>
       <DialogContent className="max-w-3xl">
         <DialogHeader className="rounded-xl border bg-gradient-warm p-4">

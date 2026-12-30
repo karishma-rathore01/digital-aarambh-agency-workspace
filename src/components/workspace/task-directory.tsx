@@ -1,7 +1,17 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ClipboardList, ChevronRight, Pencil, Search, UsersRound, Plus } from "lucide-react";
+import {
+  ChevronRight,
+  CircleCheck,
+  ClipboardList,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+  UsersRound,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,12 +21,22 @@ import { saveWorkspaceTaskDetails, updateWorkspaceItem } from "@/lib/workspace-m
 import { indiaAttendanceDate, type Item, type WorkspaceView } from "@/lib/workspace-mvp";
 import { DeleteRecordButton } from "./delete-record-button";
 import { RecordDates } from "./module-overview";
+import { RecordMenu } from "./record-menu";
 
 type TaskStatus = "todo" | "done";
 const taskStatus = (item: Item): TaskStatus => (item.status === "done" ? "done" : "todo");
 
-function TaskRecord({ item, data }: { item: Item; data: WorkspaceView }) {
-  const [editing, setEditing] = useState(false);
+function TaskRecord({
+  item,
+  data,
+  editing,
+  setEditing,
+}: {
+  item: Item;
+  data: WorkspaceView;
+  editing: boolean;
+  setEditing: (editing: boolean) => void;
+}) {
   const [draft, setDraft] = useState(item.detail ?? "");
   const cache = useQueryClient();
   const save = useServerFn(saveWorkspaceTaskDetails);
@@ -62,20 +82,6 @@ function TaskRecord({ item, data }: { item: Item; data: WorkspaceView }) {
       <div className="task-detail-box">
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs font-semibold text-muted-foreground">Task details</p>
-          {data.role === "founder" && !editing && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setDraft(item.detail ?? "");
-                mutation.reset();
-                setEditing(true);
-              }}
-            >
-              <Pencil className="size-3.5" />
-              {item.detail ? "Edit" : "Add details"}
-            </Button>
-          )}
         </div>
         {editing ? (
           <form
@@ -128,27 +134,109 @@ function TaskRecord({ item, data }: { item: Item; data: WorkspaceView }) {
     </article>
   );
 }
-function TaskCompletion({ item, role }: { item: Item; role: WorkspaceView["role"] }) {
+/** Details open under the title; every change to the task is in its Edit menu. */
+function TaskRow({
+  item,
+  data,
+  deletable,
+}: {
+  item: Item;
+  data: WorkspaceView;
+  deletable: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const update = useServerFn(updateWorkspaceItem);
   const cache = useQueryClient();
-  const nextStatus: TaskStatus = taskStatus(item) === "done" ? "todo" : "done";
+  const done = taskStatus(item) === "done";
   const change = useMutation({
-    mutationFn: () => update({ data: { module: "tasks", id: item.id, status: nextStatus } }),
+    mutationFn: () =>
+      update({ data: { module: "tasks", id: item.id, status: done ? "todo" : "done" } }),
     onSuccess: async () => {
-      toast.success(nextStatus === "done" ? "Task completed" : "Task reopened");
+      toast.success(done ? "Task reopened" : "Task completed");
       await Promise.all([
-        cache.invalidateQueries({ queryKey: ["workspace-mvp", role, "tasks"] }),
+        cache.invalidateQueries({ queryKey: ["workspace-mvp", data.role, "tasks"] }),
         cache.invalidateQueries({ queryKey: ["daily-member-work"] }),
       ]);
     },
   });
-  return <div className="flex flex-col items-start gap-1">
-    <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={change.isPending}
-      onClick={() => change.mutate()}>
-      {change.isPending ? "Saving…" : nextStatus === "done" ? "Mark complete" : "Reopen"}
-    </Button>
-    {change.isError && <span role="alert" className="text-xs text-destructive">Update failed</span>}
-  </div>;
+  const day = (value: Date) =>
+    new Intl.DateTimeFormat("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      timeZone: "Asia/Kolkata",
+    }).format(value);
+  return (
+    <tr className="align-top hover:bg-muted/20">
+      <td data-label="Posted" className="whitespace-nowrap px-3 py-3 text-muted-foreground">
+        {item.posted_at ? day(new Date(item.posted_at)) : "—"}
+      </td>
+      <td className="max-w-80 px-3 py-3">
+        <button
+          type="button"
+          className="member-link font-medium break-words"
+          aria-expanded={open}
+          aria-label={`${open ? "Hide" : "Show"} details for ${item.title}`}
+          onClick={() => {
+            setOpen(!open);
+            setEditing(false);
+          }}
+        >
+          {item.title}
+        </button>
+        {open && (
+          <div className="mt-2 min-w-64">
+            <TaskRecord key={String(editing)} item={item} data={data} editing={editing} setEditing={setEditing} />
+          </div>
+        )}
+      </td>
+      <td data-label="Client" className="px-3 py-3">
+        {data.clients.find((c) => c.id === item.client_id)?.name ?? "General"}
+      </td>
+      <td data-label="Due" className="whitespace-nowrap px-3 py-3">
+        {item.date ? day(new Date(`${item.date}T12:00:00+05:30`)) : "—"}
+      </td>
+      <td data-label="Progress" className="px-3 py-3">
+        <span className={done ? "status-pill is-good" : "status-pill is-warn"}>
+          {done ? "Completed" : "Pending"}
+        </span>
+      </td>
+      <td className="px-3 py-3">
+        <RecordMenu
+          name={item.title}
+          busy={change.isPending}
+          error={change.isError && "Update failed"}
+          groups={[
+            {
+              actions: [
+                {
+                  label: done ? "Reopen task" : "Mark complete",
+                  icon: done ? RotateCcw : CircleCheck,
+                  run: () => change.mutate(),
+                },
+                data.role === "founder" && {
+                  label: item.detail ? "Edit details" : "Add details",
+                  icon: Pencil,
+                  run: () => {
+                    setOpen(true);
+                    setEditing(true);
+                  },
+                },
+              ],
+            },
+            deletable && {
+              actions: [{ label: "Delete", icon: Trash2, danger: true, run: () => setDeleting(true) }],
+            },
+          ]}
+        />
+        {deleting && (
+          <DeleteRecordButton module="tasks" id={item.id} name={item.title} open onOpenChange={setDeleting} />
+        )}
+      </td>
+    </tr>
+  );
 }
 
 export function TaskDirectory({
@@ -323,30 +411,12 @@ export function TaskDirectory({
                   <th className="px-3 py-3">Client</th>
                   <th className="px-3 py-3">Due date</th>
                   <th className="px-3 py-3">Progress</th>
-                  <th className="px-3 py-3">Actions</th>
+                  <th className="px-3 py-3">Edit</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
                 {tasks.map((item) => (
-                  <tr key={item.id} className="align-top hover:bg-muted/20">
-                    <td data-label="Posted" className="whitespace-nowrap px-3 py-3 text-muted-foreground">{item.posted_at ? new Intl.DateTimeFormat("en-IN", {day:"2-digit", month:"short", year:"numeric", timeZone:"Asia/Kolkata"}).format(new Date(item.posted_at)) : "—"}</td>
-                    <td className="max-w-80 px-3 py-3">
-                      <p className="font-medium break-words">{item.title}</p>
-                      <details className="mt-1">
-                        <summary className="cursor-pointer text-xs text-primary">View / edit details</summary>
-                        <div className="mt-2 min-w-64"><TaskRecord item={item} data={data} /></div>
-                      </details>
-                    </td>
-                    <td data-label="Client" className="px-3 py-3">{data.clients.find((c) => c.id === item.client_id)?.name ?? "General"}</td>
-                    <td data-label="Due" className="whitespace-nowrap px-3 py-3">{item.date ? new Intl.DateTimeFormat("en-IN", {day:"2-digit", month:"short", year:"numeric", timeZone:"Asia/Kolkata"}).format(new Date(`${item.date}T12:00:00+05:30`)) : "—"}</td>
-                    <td data-label="Progress" className="px-3 py-3"><span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${taskStatus(item) === "done" ? "bg-success/10 text-success" : "bg-warning/20 text-foreground"}`}>{taskStatus(item) === "done" ? "Completed" : "Pending"}</span></td>
-                    <td className="px-3 py-3">
-                      <div className="flex flex-wrap items-start gap-2 md:flex-nowrap">
-                        <TaskCompletion item={item} role={data.role}/>
-                        {canDelete(item) && <DeleteRecordButton module="tasks" id={item.id} name={item.title} />}
-                      </div>
-                    </td>
-                  </tr>
+                  <TaskRow key={item.id} item={item} data={data} deletable={canDelete(item)} />
                 ))}
               </tbody>
             </table>

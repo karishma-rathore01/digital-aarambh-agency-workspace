@@ -660,7 +660,9 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
   const now = new Date();
   const today = indiaAttendanceDate(now);
   if (date > today) throw new Error("Select today or an earlier date.");
-  const [roles, attendance, leaves] = await Promise.all([
+  const [saved, first, roles, attendance, leaves] = await Promise.all([
+    readMemberDates(),
+    db().from("workspace_attendance").select("work_date").order("work_date").limit(1),
     db().from("user_roles").select("user_id").in("role", ["member"]),
     db().from("workspace_attendance")
       .select("id,member_id,work_date,status,clock_in_at,clock_out_at")
@@ -669,11 +671,14 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
       .select("id,member_id,start_date,end_date,reason,status")
       .in("status", ["pending", "approved"]).lte("start_date", date).gte("end_date", date),
   ]);
-  if (roles.error || attendance.error || leaves.error) failed("load founder attendance summary");
+  if (first.error || roles.error || attendance.error || leaves.error)
+    failed("load founder attendance summary");
   const ids = roles.data.map((row) => row.user_id as string);
   const profiles = ids.length ? await db().from("profiles")
-    .select("id,full_name,email").in("id", ids) : null;
+    .select("id,full_name,email,created_at").in("id", ids) : null;
   if (profiles?.error) failed("load attendance member names");
+  const created = new Map((profiles?.data ?? []).map((row) => [row.id, row.created_at]));
+  const began = (first.data?.[0]?.work_date as string | undefined) ?? today;
   const names = new Map((profiles?.data ?? []).map((profile) => [
     profile.id, profile.full_name?.trim() || profile.email || "Team member",
   ]));
@@ -689,12 +694,19 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
     };
     const leave = leaveByMember.get(memberId);
     // A request shows as leave straight away; the Founder can still approve or reject it.
-    const status = item ? effectiveAttendanceStatus(item, today, now)
+    // Attendance starts on the joining date. Without a saved one, the account date is a guess,
+    // so it only prevents a false absence and never hides a real record.
+    const joinedOn = saved.dates.get(memberId)?.joined_on ?? null;
+    const account = created.get(memberId);
+    const starts = joinedOn ?? (account ? indiaAttendanceDate(new Date(account)) : began);
+    const notJoined = date < starts && (joinedOn !== null || (!item && !leave));
+    const status = notJoined ? "not_joined"
+      : item ? effectiveAttendanceStatus(item, today, now)
       : leave ? "leave"
-      : date < today && !isSunday ? "absent" : "unmarked";
+      : date < today && date >= began && !isSunday ? "absent" : "unmarked";
     return {
       member_id: memberId, id: record?.id ?? null, name: names.get(memberId) ?? "Team member",
-      status,
+      status, joinedOn: starts,
       reason: item && status === "leave" && record?.status !== "leave" ? "Missing Clock Out" : null,
       recorded: (record?.status as string | undefined) ?? null,
       leave: leave ? {
@@ -708,13 +720,36 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
   }).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
+const tableMissing = (code?: string) => code === "PGRST205" || code === "42P01";
+
+export async function readAttendanceNote(ctx: PinContext) {
+  await roleFor(ctx, "overview", true);
+  const { data, error } = await db().from("workspace_attendance_note")
+    .select("note").eq("singleton", true).maybeSingle();
+  // Attendance must keep working before the note's SQL has been run.
+  if (error && !tableMissing(error.code)) failed("load attendance note");
+  return { note: (data?.note as string | undefined) ?? "" };
+}
+
+/** Founder + PIN only. An empty note removes it for everyone. */
+export async function writeAttendanceNote(ctx: PinContext, note: string) {
+  await roleFor(ctx, "team");
+  const { error } = await db().from("workspace_attendance_note").upsert(
+    { singleton: true, note, updated_by: ctx.userId, updated_at: new Date().toISOString() },
+    { onConflict: "singleton" },
+  );
+  if (tableMissing(error?.code))
+    throw new Error("Notes are not set up yet. Run ops/workspace-attendance-note.sql in Supabase.");
+  if (error) failed("save attendance note");
+}
+
 type MemberDates = { joined_on: string | null; date_of_birth: string | null };
 /** `ready` is false until ops/workspace-member-details.sql has been run. */
 async function readMemberDates(id?: string) {
   let query = db().from("workspace_member_details").select("member_id,joined_on,date_of_birth");
   if (id) query = query.eq("member_id", id);
   const { data, error } = await query;
-  if (error?.code === "PGRST205" || error?.code === "42P01")
+  if (tableMissing(error?.code))
     return { ready: false, dates: new Map<string, MemberDates>() };
   if (error) failed("load member dates");
   return {
@@ -755,6 +790,7 @@ export async function memberDetails(ctx: PinContext, id: string) {
   const joined = dates?.joined_on ?? created;
   const began = (first.data?.[0]?.work_date as string | undefined) ?? today;
   const from = joined > began ? joined : began;
+  const counted = dates?.joined_on ?? undefined;
   const days = records.map((row) => ({
     date: row.work_date as string, status: row.status as string,
     clock_in_at: row.clock_in_at as string | null, clock_out_at: row.clock_out_at as string | null,
@@ -762,7 +798,7 @@ export async function memberDetails(ctx: PinContext, id: string) {
   const history = [];
   const start = days[0] && days[0].date < from ? days[0].date : from;
   for (let month = start.slice(0, 7); month <= today.slice(0, 7); month = nextMonth(month))
-    history.push(...monthDays({ month, today, from, days, leaves: leaves.data ?? [] }));
+    history.push(...monthDays({ month, today, from, joined: counted, days, leaves: leaves.data ?? [] }));
   const member = access.data.role === "member";
   return {
     id,
@@ -778,6 +814,8 @@ export async function memberDetails(ctx: PinContext, id: string) {
     department: (work.data?.department as string | undefined) ?? null,
     // The Founder has no attendance of their own.
     attendance: member ? monthTotals(history) : null,
+    /** Kept in the database, but left out of the totals. */
+    recordsBeforeJoining: counted ? days.filter((day) => day.date < counted).length : 0,
     tasks: { completed: done.count ?? 0, pending: pending.count ?? 0 },
   };
 }
@@ -842,6 +880,7 @@ export async function attendanceReport(ctx: PinContext, month: string) {
       const calendar = monthDays({
           month, today,
           from: joined > began ? joined : began,
+          joined: saved.dates.get(memberId)?.joined_on ?? undefined,
           days: days.data.filter((row) => row.member_id === memberId).map((row) => ({
             date: row.work_date as string, status: row.status as string,
             clock_in_at: row.clock_in_at as string | null,

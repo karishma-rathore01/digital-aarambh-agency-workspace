@@ -25,8 +25,20 @@ const shown = (value: string) => dateFormat.format(new Date(`${value}T00:00:00Z`
 const text = (error: unknown) => (error instanceof Error ? error.message : "Please try again.");
 const field = "min-h-11 w-full min-w-0 rounded-md border bg-background px-2 text-base sm:text-sm";
 
-export function MemberDetails({ id, name }: { id: string; name: string }) {
-  const [open, setOpen] = useState(false);
+export function MemberDetails({
+  id,
+  name,
+  open: controlled,
+  onOpenChange,
+}: {
+  id: string;
+  name: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const [own, setOwn] = useState(false);
+  const open = controlled ?? own;
+  const setOpen = onOpenChange ?? setOwn;
   const [editing, setEditing] = useState(false);
   const load = useServerFn(getWorkspaceMemberDetails);
   const query = useQuery({
@@ -121,7 +133,10 @@ export function MemberDetails({ id, name }: { id: string; name: string }) {
               ))}
             </dl>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Totals cover all time, not one month. {data.tasks.pending} task{data.tasks.pending === 1 ? "" : "s"} still
+              Attendance and hours count from the joining date
+              {data.recordsBeforeJoining > 0 &&
+                `, so ${data.recordsBeforeJoining} earlier attendance record${data.recordsBeforeJoining === 1 ? " is" : "s are"} not included`}
+              . {data.tasks.pending} task{data.tasks.pending === 1 ? "" : "s"} still
               pending. Deleted tasks are not counted.
             </p>
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setEditing(true)}>
@@ -180,7 +195,7 @@ function EditDetails({ data, onDone }: { data: Details; onDone: () => void }) {
             <Input id="member-joined" name="joined" type="date" max={today} defaultValue={data.joinedSaved ? data.joinedOn : ""} />
           </div>
           <p className="text-xs text-muted-foreground sm:col-span-2">
-            Days before the joining date are never counted as absent. If it is empty, the account creation date is used.
+            Attendance and working hours start on the joining date. If it is empty, the account creation date is used.
           </p>
         </div>
       ) : (

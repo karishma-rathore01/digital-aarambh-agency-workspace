@@ -7,7 +7,7 @@ vi.mock("@/lib/founder-pin.server", () => ({
   assertFounderPinSession: api.pin,
   loadFounderPinStatus: api.status,
 }));
-import { attendanceReport, memberDetails, saveMemberDetails } from "@/lib/workspace-mvp.server";
+import { attendanceReport, founderAttendanceSummary, memberDetails, readAttendanceNote, writeAttendanceNote, saveMemberDetails } from "@/lib/workspace-mvp.server";
 import { memberDetailsSchema } from "@/lib/workspace-mvp";
 
 const ctx = (role: "founder" | "member") =>
@@ -61,6 +61,7 @@ beforeEach(() => {
       select: () => q,
       order: (key: string) => (rows.sort((a, b) => String(a[key]).localeCompare(String(b[key]))), q),
       limit: (n: number) => ((rows = rows.slice(0, n)), q),
+      lte: (k: string, v: string) => keep((r) => String(r[k]) <= v),
       eq: (k: string, v: unknown) => keep((r) => r[k] === v),
       neq: (k: string, v: unknown) => keep((r) => r[k] !== v),
       in: (k: string, v: unknown[]) => keep((r) => v.includes(r[k])),
@@ -94,10 +95,26 @@ describe("member details", () => {
     ];
     expect(await memberDetails(ctx("founder"), "priya")).toMatchObject({
       joinedOn: "2026-12-08", joinedSaved: true, dateOfBirth: "2002-04-15",
-      attendance: { present: 2, absent: 2 },
+      // 8 and 9 December only: the two earlier records no longer count.
+      attendance: { present: 0, absent: 2, minutes: 0 },
+      recordsBeforeJoining: 2,
     });
     const report = await attendanceReport(ctx("founder"), "2026-12");
-    expect(report.items[0]).toMatchObject({ name: "Priya", absent: 2 });
+    expect(report.items[0]).toMatchObject({ name: "Priya", present: 0, absent: 2, minutes: 0 });
+  });
+
+  it("shows the day table from the joining date, not as absent before it", async () => {
+    const priya = async (date: string) =>
+      (await founderAttendanceSummary(ctx("founder"), date)).items.find((row) => row.name === "Priya");
+    // No saved date: the account was created on 27 November.
+    expect(await priya("2026-11-26")).toMatchObject({ status: "not_joined", joinedOn: "2026-11-27" });
+    expect(await priya("2026-11-27")).toMatchObject({ status: "absent" });
+    tables["workspace_member_details"] = [{ member_id: "priya", joined_on: "2026-12-08", date_of_birth: null }];
+    expect(await priya("2026-12-01")).toMatchObject({ status: "not_joined", recorded: "present" });
+    expect(await priya("2026-12-08")).toMatchObject({ status: "absent" });
+    // Someone who joined long ago is not absent on days before attendance began.
+    tables["workspace_member_details"] = [{ member_id: "priya", joined_on: "2025-01-01", date_of_birth: null }];
+    expect(await priya("2026-11-20")).toMatchObject({ status: "unmarked" });
   });
 
   it("still opens before the SQL is run, and shows no attendance for the Founder", async () => {
@@ -127,5 +144,14 @@ describe("member details", () => {
       }).success;
     expect([check("2026-12-11", null), check("2020-01-01", "2021-01-01"), check("2026-01-01", "2001-01-01"), check(null, null)])
       .toEqual([false, false, true, true]);
+  });
+
+  it("lets everyone read the attendance note, but only the Founder change it", async () => {
+    tables["workspace_attendance_note"] = [{ singleton: true, note: "Office closes at 6 pm" }];
+    expect(await readAttendanceNote(ctx("member"))).toEqual({ note: "Office closes at 6 pm" });
+    await expect(writeAttendanceNote(ctx("member"), "Mine")).rejects.toThrow("access");
+    expect(upserts).toHaveLength(0);
+    await writeAttendanceNote(ctx("founder"), "Holiday on Friday");
+    expect(upserts[0]).toMatchObject(["workspace_attendance_note", { singleton: true, note: "Holiday on Friday" }]);
   });
 });

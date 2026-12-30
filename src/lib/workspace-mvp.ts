@@ -387,6 +387,8 @@ export const leaveRequestSchema = z.object({
 export const leaveReviewSchema = z.object({ id, decision: z.enum(["approved", "rejected"]) });
 export const leaveDeleteSchema = z.object({ id });
 const pastDate = z.string().date().refine((value) => value <= indiaAttendanceDate(), "Choose a date that has already passed.");
+export const attendanceNoteLimit = 300;
+export const attendanceNoteSchema = z.object({ note: z.string().trim().max(attendanceNoteLimit) });
 export const memberIdSchema = z.object({ id });
 export const memberDetailsSchema = z
   .object({

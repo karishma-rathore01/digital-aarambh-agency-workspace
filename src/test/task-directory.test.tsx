@@ -8,7 +8,8 @@ vi.mock("@/lib/workspace-mvp.functions", () => ({
   saveWorkspaceTaskDetails: api.save,
   updateWorkspaceItem: api.update,
 }));
-vi.mock("@/components/workspace/delete-record-button", () => ({ DeleteRecordButton: ({ name }: { name: string }) => <button>{`Delete ${name}`}</button> }));
+vi.mock("@/components/workspace/delete-record-button", () => ({ DeleteRecordButton: ({ name }: { name: string }) => <p>{`Confirm delete ${name}`}</p> }));
+import { choose, openEdit } from "./choose";
 import { TaskDirectory } from "@/components/workspace/task-directory";
 const data: WorkspaceView = {
   role: "founder",
@@ -44,6 +45,7 @@ const data: WorkspaceView = {
     },
   ],
 };
+const status = (title: string) => row(title).getByText(/^(Completed|Pending)$/).textContent;
 const row = (title: string) =>
   within(screen.getAllByText(title)[0]!.closest("tr")!);
 const listed = (title: string) => screen.queryAllByText(title).length > 0;
@@ -61,8 +63,8 @@ describe("Task assignment register", () => {
     const assign = mount();
     expect(listed("Edit reel")).toBe(true);
     expect(screen.queryByRole("option", { name: "In Progress" })).not.toBeInTheDocument();
-    expect(row("Review content").getByRole("button", { name: "Mark complete" })).toBeInTheDocument();
-    expect(row("Edit reel").getByRole("button", { name: "Reopen" })).toBeInTheDocument();
+    expect(status("Review content")).toBe("Pending");
+    expect(status("Edit reel")).toBe("Completed");
     fireEvent.click(screen.getByRole("button", { name: /Alice/ }));
     expect(listed("Design poster")).toBe(true);
     expect(listed("Review content")).toBe(true);
@@ -91,7 +93,7 @@ describe("Task assignment register", () => {
     expect(listed("Design poster")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: /To Do · 2/ }));
     expect(listed("Design poster")).toBe(true);
-    fireEvent.click(row("Design poster").getByRole("button", { name: "Mark complete" }));
+    await choose("Design poster", "Mark complete");
     await vi.waitFor(() =>
       expect(api.update).toHaveBeenCalledWith({
         data: { module: "tasks", id: "1", status: "done" },
@@ -101,17 +103,15 @@ describe("Task assignment register", () => {
   it("allows reopening a completed task and reports errors without claiming completion", async () => {
     api.update.mockRejectedValueOnce(new Error("Offline"));
     mount();
-    fireEvent.click(row("Edit reel").getByRole("button", { name: "Reopen" }));
+    await choose("Edit reel", "Reopen task");
     expect(await screen.findByRole("alert")).toHaveTextContent("Update failed");
-    expect(row("Edit reel").getByRole("button", { name: "Reopen" })).toBeInTheDocument();
+    expect(status("Edit reel")).toBe("Completed");
   });
   it("keeps a failed task detail draft in the editor", async () => {
     api.save.mockRejectedValueOnce(new Error("Offline"));
     mount();
-    const row = screen.getAllByText("Design poster")[0]!.closest("tr")!;
-    const view = within(row.querySelector("article")!);
-    fireEvent.click(within(row).getByText("View / edit details"));
-    fireEvent.click(view.getByRole("button", { name: "Edit" }));
+    await choose("Design poster", "Edit details");
+    const view = row("Design poster");
     fireEvent.change(view.getByRole("textbox", { name: "Task instructions" }), {
       target: { value: "New instructions" },
     });
@@ -121,12 +121,12 @@ describe("Task assignment register", () => {
       "New instructions",
     );
   });
-  it("shows delete beside every task for the Founder", () => {
+  it("confirms a delete chosen from the Edit menu", async () => {
     mount();
-    for (const title of ["Design poster", "Review content", "Edit reel"])
-      expect(row(title).getByRole("button", { name: `Delete ${title}` })).toBeInTheDocument();
+    await choose("Edit reel", "Delete");
+    expect(await screen.findByText("Confirm delete Edit reel")).toBeInTheDocument();
   });
-  it("lets a member delete only a task that is theirs alone", () => {
+  it("lets a member delete only a task that is theirs alone", async () => {
     const [first] = data.items;
     mount({
       ...data,
@@ -136,7 +136,10 @@ describe("Task assignment register", () => {
         { ...first!, id: "shared", title: "Shared task", assignee_ids: ["alice", "bob"] },
       ],
     });
-    expect(row("My own task").getByRole("button", { name: "Delete My own task" })).toBeInTheDocument();
-    expect(row("Shared task").queryByRole("button", { name: /Delete/ })).not.toBeInTheDocument();
+    await openEdit("Shared task");
+    expect(screen.queryByRole("menuitem", { name: "Delete" })).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await choose("My own task", "Delete");
+    expect(await screen.findByText("Confirm delete My own task")).toBeInTheDocument();
   });
 });

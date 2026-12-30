@@ -21,6 +21,7 @@ import {
   saveClientCountsSchema,
   attendanceDaySchema,
   attendanceMonthSchema,
+  attendanceNoteSchema,
   memberDetailsSchema,
   memberIdSchema,
   specificClientSchema,
@@ -273,6 +274,21 @@ export const saveWorkspaceMemberClassification = createServerFn({ method: "POST"
   .handler(async ({ context, data }) => {
     const { saveClassification } = await import("./workspace-mvp.server");
     await saveClassification(context, data);
+  });
+
+export const getAttendanceNote = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { readAttendanceNote } = await import("./workspace-mvp.server");
+    return readAttendanceNote(context);
+  });
+
+export const saveAttendanceNote = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => attendanceNoteSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { writeAttendanceNote } = await import("./workspace-mvp.server");
+    await writeAttendanceNote(context, data.note);
   });
 
 export const getWorkspaceMemberDetails = createServerFn({ method: "POST" })
