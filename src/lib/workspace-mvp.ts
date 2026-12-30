@@ -288,6 +288,23 @@ export const attendanceTimeEditSchema = z.object({
 });
 export type AttendanceTimeEdit = z.infer<typeof attendanceTimeEditSchema>;
 
+const seenTime = z.string().max(64).nullable();
+export const attendanceDaySchema = z.object({
+  member_id: id,
+  date: z.string().date(),
+  status: z.enum(attendanceStatuses),
+  clockIn: editableAttendanceTime.optional(),
+  clockOut: editableAttendanceTime.optional(),
+  /** What the Founder was looking at, so a clock out made meanwhile is never overwritten. */
+  seen: z.object({ clock_in_at: seenTime, clock_out_at: seenTime }).nullable(),
+});
+export type AttendanceDayInput = z.infer<typeof attendanceDaySchema>;
+export const attendanceMonthSchema = z.object({
+  month: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/),
+});
+/** Leave, absence and holidays have no working time. */
+export const statusHasTimes = (status: string) => ["present", "late", "half_day"].includes(status);
+
 const attendanceInputFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Kolkata",
   hour: "2-digit",

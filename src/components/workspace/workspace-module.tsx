@@ -44,6 +44,7 @@ import { festivalSources, festivalsForMonth, type Festival } from "@/lib/workspa
 import { moduleMeta } from "./module-meta";
 import { useWorkspaceRole } from "./workspace-role";
 import { ClientDetails } from "./client-details";
+import { FounderAttendance, MonthlyAttendanceReport } from "./founder-attendance";
 import { OfficeAttendance } from "./office-attendance";
 import { OfficeNetwork } from "./office-network";
 import { AttendanceTimeEditor } from "./attendance-time-editor";
@@ -371,8 +372,10 @@ export function WorkspaceModule({ module }: { module: Module }) {
       )}
 
       {module === "attendance" && (
-        <div className={role === "member" ? "grid items-start gap-5 xl:grid-cols-2" : ""}>
+        <div className={role === "member" ? "grid items-start gap-5 xl:grid-cols-2" : "space-y-5"}>
           {role === "member" && <OfficeAttendance memberId={user.id} />}
+          {role === "founder" && <FounderAttendance founderId={user.id} history={false} />}
+          {role === "founder" && <MonthlyAttendanceReport founderId={user.id} />}
           <OfficeNetwork userId={user.id} />
         </div>
       )}

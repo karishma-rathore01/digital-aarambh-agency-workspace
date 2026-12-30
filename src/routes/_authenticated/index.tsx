@@ -1,7 +1,11 @@
 import { createFileRoute, getRouteApi, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { FounderInbox, SubmitToFounder } from "@/components/workspace/founder-submissions";
-import { FounderAttendance, OfficeAttendance } from "@/components/workspace/office-attendance";
+import {
+  FounderAttendance,
+  MonthlyAttendanceReport,
+} from "@/components/workspace/founder-attendance";
+import { OfficeAttendance } from "@/components/workspace/office-attendance";
 import { OfficeNetwork } from "@/components/workspace/office-network";
 import { TeamWorkDashboard, UrgentWork } from "@/components/workspace/team-operations-dashboard";
 import { moduleMeta } from "@/components/workspace/module-meta";
@@ -62,7 +66,7 @@ function Index() {
               className="workspace-hero-secondary"
               onClick={() => setTab("people")}
             >
-              {founder ? "Team and office Wi-Fi" : "My day"}
+              {founder ? "Attendance and team" : "My day"}
             </button>
             {!founder && showReports && (
               <button
@@ -124,8 +128,9 @@ function Index() {
           </section>
         </TabsContent>
         <TabsContent value="people" className="workspace-tab-content">
-          {founder && <OfficeNetwork userId={user.id} />}
           {founder && <FounderAttendance founderId={user.id} />}
+          {founder && <MonthlyAttendanceReport founderId={user.id} />}
+          {founder && <OfficeNetwork userId={user.id} />}
           {!founder && <MyRoleAndDepartment />}
           {!founder && <MyDailyPlanSummary />}
           {founder && <FounderDailyPlans />}

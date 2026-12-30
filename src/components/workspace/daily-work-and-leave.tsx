@@ -170,7 +170,7 @@ export function LeaveApplications({founder}:{founder:boolean}) {
       <div><Label htmlFor="leave-end">To</Label><Input id="leave-end" name="end_date" type="date" required /></div>
       <div className="sm:col-span-2"><Label htmlFor="leave-reason">Reason</Label><Textarea id="leave-reason" name="reason" minLength={5} maxLength={1000} required /></div>
       <Button className="sm:col-span-2" type="submit" disabled={add.isPending}>Submit leave application</Button>
-      {(error||add.isError)&&<p role="alert" className="text-sm text-destructive sm:col-span-2">{error||"Unable to submit leave request. Check for overlapping dates."}</p>}
+      {(error||add.isError)&&<p role="alert" className="text-sm text-destructive sm:col-span-2">{error||(add.error instanceof Error?add.error.message:"Unable to submit leave request.")}</p>}
     </form>}
     <h3 className="font-semibold">{founder ? "Team applications" : "My applications"}</h3>
     {query.isPending&&<p className="text-sm text-muted-foreground">Loading applications…</p>}

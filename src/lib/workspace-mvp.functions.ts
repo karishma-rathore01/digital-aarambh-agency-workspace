@@ -19,6 +19,8 @@ import {
   saveClientInformationSchema,
   saveClientNotesSchema,
   saveClientCountsSchema,
+  attendanceDaySchema,
+  attendanceMonthSchema,
   specificClientSchema,
   tagGraphicSchema,
   weeklyWorkSchema,
@@ -301,6 +303,30 @@ export const reviewWorkspaceLeave = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { reviewLeave } = await import("./workspace-mvp.server");
     await reviewLeave(context, data);
+  });
+
+export const cancelMyWorkspaceLeave = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => leaveDeleteSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { cancelMyLeave } = await import("./workspace-mvp.server");
+    await cancelMyLeave(context, data.id);
+  });
+
+export const saveWorkspaceAttendanceDay = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => attendanceDaySchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { saveAttendanceDay } = await import("./workspace-mvp.server");
+    await saveAttendanceDay(context, data);
+  });
+
+export const getAttendanceReport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => attendanceMonthSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { attendanceReport } = await import("./workspace-mvp.server");
+    return attendanceReport(context, data.month);
   });
 
 export const deleteWorkspaceLeave = createServerFn({ method: "POST" })

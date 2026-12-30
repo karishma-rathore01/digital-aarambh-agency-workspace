@@ -407,6 +407,9 @@ a.workspace-metric:hover,
   grid-template-columns: repeat(2, minmax(0, 1fr));
   border-block: 1px solid var(--border);
 }
+.clock-row:not(.is-four) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 .clock-row > div {
   padding: 0.9rem 0;
 }
@@ -659,4 +662,19 @@ a.workspace-metric:hover,
   .module-strip .workspace-metric .metric-number {
     font-size: 1.6rem;
   }
+}
+.status-pill.is-bad {
+  color: var(--destructive);
+  background: color-mix(in oklab, var(--destructive) 12%, transparent);
+}
+.status-pill.is-quiet {
+  color: var(--muted-foreground);
+  background: var(--muted);
+}
+.clock-row.is-four > div:nth-child(3) {
+  padding-left: 0;
+  border-left: 0;
+}
+.clock-row.is-four > div:nth-child(n + 3) {
+  border-top: 1px solid var(--border);
 }

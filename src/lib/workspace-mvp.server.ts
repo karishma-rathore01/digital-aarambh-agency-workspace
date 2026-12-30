@@ -1,4 +1,5 @@
 import { issueOfficeChallenge, verifyOfficeProof } from "./office-proof.server";
+import { monthTotals } from "./attendance-report";
 import {
   matchOfficeNetwork,
   readOfficeAddresses,
@@ -36,6 +37,8 @@ import {
   type DailySalesReport,
   type OfficeNetworkView,
   type DailyPlanInput,
+  type AttendanceDayInput,
+  statusHasTimes,
   type ClientCountKind,
   type ClientCountsInput, type MemberClassificationInput, type LeaveRequestInput, type LeaveReviewInput,
 } from "./workspace-mvp";
@@ -665,13 +668,16 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
   const now = new Date();
   const today = indiaAttendanceDate(now);
   if (date > today) throw new Error("Select today or an earlier date.");
-  const [roles, attendance] = await Promise.all([
+  const [roles, attendance, leaves] = await Promise.all([
     db().from("user_roles").select("user_id").in("role", ["member"]),
     db().from("workspace_attendance")
       .select("id,member_id,work_date,status,clock_in_at,clock_out_at")
       .eq("work_date", date),
+    db().from("workspace_leave_requests")
+      .select("id,member_id,start_date,end_date,reason,status")
+      .in("status", ["pending", "approved"]).lte("start_date", date).gte("end_date", date),
   ]);
-  if (roles.error || attendance.error) failed("load founder attendance summary");
+  if (roles.error || attendance.error || leaves.error) failed("load founder attendance summary");
   const ids = roles.data.map((row) => row.user_id as string);
   const profiles = ids.length ? await db().from("profiles")
     .select("id,full_name,email").in("id", ids) : null;
@@ -680,6 +686,7 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
     profile.id, profile.full_name?.trim() || profile.email || "Team member",
   ]));
   const byMember = new Map(attendance.data.map((row) => [row.member_id, row]));
+  const leaveByMember = new Map(leaves.data.map((row) => [row.member_id, row]));
   // Do not infer absence for future dates, ongoing days, or unrecorded Sundays.
   const isSunday = new Date(`${date}T12:00:00+05:30`).getUTCDay() === 0;
   return { date, items: ids.map((memberId) => {
@@ -688,17 +695,122 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
       date: record.work_date, status: record.status,
       clock_in_at: record.clock_in_at, clock_out_at: record.clock_out_at,
     };
+    const leave = leaveByMember.get(memberId);
+    // A request shows as leave straight away; the Founder can still approve or reject it.
     const status = item ? effectiveAttendanceStatus(item, today, now)
+      : leave ? "leave"
       : date < today && !isSunday ? "absent" : "unmarked";
     return {
       member_id: memberId, id: record?.id ?? null, name: names.get(memberId) ?? "Team member",
       status,
       reason: item && status === "leave" && record?.status !== "leave" ? "Missing Clock Out" : null,
+      recorded: (record?.status as string | undefined) ?? null,
+      leave: leave ? {
+        id: leave.id as string, start_date: leave.start_date as string,
+        end_date: leave.end_date as string, reason: leave.reason as string,
+        status: leave.status as "pending" | "approved",
+      } : null,
       clock_in_at: record?.clock_in_at ?? null,
       clock_out_at: record?.clock_out_at ?? null,
     };
   }).sort((a, b) => a.name.localeCompare(b.name)) };
 }
+
+/** Monthly totals: every member for the Founder, only their own for a member. */
+export async function attendanceReport(ctx: PinContext, month: string) {
+  const role = await roleFor(ctx, "attendance", true);
+  const today = indiaAttendanceDate();
+  const [start, end] = monthBounds(month);
+  let attendance = db().from("workspace_attendance")
+    .select("member_id,work_date,status,clock_in_at,clock_out_at", { count: "exact" })
+    .gte("work_date", start).lt("work_date", end);
+  let leaves = db().from("workspace_leave_requests")
+    .select("member_id,start_date,end_date")
+    .eq("status", "pending").lt("start_date", end).gte("end_date", start);
+  let roles = db().from("user_roles").select("user_id").eq("role", "member");
+  if (role === "member") {
+    attendance = attendance.eq("member_id", ctx.userId);
+    leaves = leaves.eq("member_id", ctx.userId);
+    roles = roles.eq("user_id", ctx.userId);
+  }
+  const [people, days, waiting, first] = await Promise.all([
+    roles, attendance, leaves,
+    db().from("workspace_attendance").select("work_date").order("work_date").limit(1),
+  ]);
+  if (people.error || days.error || waiting.error || first.error) failed("load attendance report");
+  // Never show totals built from a partly loaded month.
+  if ((days.count ?? 0) > days.data.length) failed("load the full attendance month");
+  const ids = people.data.map((row) => row.user_id as string);
+  const profiles = ids.length
+    ? await db().from("profiles").select("id,full_name,email,created_at").in("id", ids) : null;
+  if (profiles?.error) failed("load attendance report names");
+  const profile = new Map((profiles?.data ?? []).map((row) => [row.id, row]));
+  // Attendance started on this date, so nobody can be absent before it or before they joined.
+  const began = (first.data[0]?.work_date as string | undefined) ?? today;
+  return {
+    month,
+    items: ids.map((memberId) => {
+      const person = profile.get(memberId);
+      const joined = person?.created_at ? indiaAttendanceDate(new Date(person.created_at)) : began;
+      return {
+        member_id: memberId,
+        name: (person?.full_name?.trim() || person?.email || "Team member") as string,
+        ...monthTotals({
+          month, today,
+          from: joined > began ? joined : began,
+          days: days.data.filter((row) => row.member_id === memberId).map((row) => ({
+            date: row.work_date as string, status: row.status as string,
+            clock_in_at: row.clock_in_at as string | null,
+            clock_out_at: row.clock_out_at as string | null,
+          })),
+          leaves: waiting.data.filter((row) => row.member_id === memberId),
+        }),
+      };
+    }).sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
+
+/** Founder + PIN: set one member's attendance for one day, whether or not a record exists. */
+export async function saveAttendanceDay(ctx: PinContext, input: AttendanceDayInput) {
+  await roleFor(ctx, "team");
+  if (input.date > indiaAttendanceDate()) throw new Error("Select today or an earlier date.");
+  const { data: member, error: memberError } = await db().from("user_roles").select("user_id")
+    .eq("user_id", input.member_id).eq("role", "member").maybeSingle();
+  if (memberError) failed("verify team member");
+  if (!member) throw new Error("Select an active team member.");
+  const blank = { clock_in_at: null, clock_out_at: null };
+  const seen = input.seen ?? blank;
+  // An empty field means no time. An unchanged field keeps its exact original time.
+  const times = statusHasTimes(input.status)
+    ? resolveAttendanceTimes(
+        {
+          work_date: input.date,
+          clock_in_at: input.clockIn ? seen.clock_in_at : null,
+          clock_out_at: input.clockOut ? seen.clock_out_at : null,
+        },
+        { id: input.member_id, clockIn: input.clockIn, clockOut: input.clockOut },
+      )
+    : blank;
+  const values = {
+    ...times, status: input.status, recorded_by: ctx.userId, recorded_at: new Date().toISOString(),
+  };
+  const changed = "Attendance changed while you were editing. Close this and open it again.";
+  if (!input.seen) {
+    const { error } = await db().from("workspace_attendance")
+      .insert({ ...values, member_id: input.member_id, work_date: input.date });
+    if (error?.code === "23505") throw new Error(changed);
+    if (error) failed("save attendance");
+    return;
+  }
+  let update = db().from("workspace_attendance").update(values)
+    .eq("member_id", input.member_id).eq("work_date", input.date);
+  for (const key of ["clock_in_at", "clock_out_at"] as const)
+    update = seen[key] === null ? update.is(key, null) : update.eq(key, seen[key]);
+  const { data, error } = await update.select("id").maybeSingle();
+  if (error) failed("save attendance");
+  if (!data) throw new Error(changed);
+}
+
 export async function officeClock(
   ctx: PinContext,
   action: "in" | "out",
@@ -1270,6 +1382,11 @@ export async function requestLeave(ctx: PinContext,input: LeaveRequestInput) {
     .lte("start_date",input.end_date).gte("end_date",input.start_date).limit(1);
   if(existingError) failed("check leave overlap");
   if(existing.length) throw new Error("You already have a pending or approved leave covering these dates.");
+  const {data:worked,error:workedError}=await db().from("workspace_attendance")
+    .select("work_date").eq("member_id",ctx.userId).not("clock_in_at","is",null)
+    .gte("work_date",input.start_date).lte("work_date",input.end_date).order("work_date").limit(1);
+  if(workedError) failed("check attendance before leave");
+  if(worked.length) throw new Error(`You clocked in on ${worked[0]!.work_date}, so it cannot be taken as leave.`);
   const {error}=await db().from("workspace_leave_requests")
     .insert({...input,member_id:ctx.userId});
   if(error) failed("submit leave request");
@@ -1281,6 +1398,17 @@ export async function reviewLeave(ctx: PinContext,input: LeaveReviewInput) {
     p_id:input.id,p_decision:input.decision,p_reviewer:ctx.userId,
   });
   if(error) throw new Error("Could not review leave. The request may already be reviewed or overlap clocked attendance.");
+}
+
+/** A member can withdraw their own request until the Founder has decided. */
+export async function cancelMyLeave(ctx: PinContext, id: string) {
+  await roleFor(ctx, "overview");
+  const { data, error } = await db().from("workspace_leave_requests")
+    .select("id").eq("id", id).eq("member_id", ctx.userId).eq("status", "pending").maybeSingle();
+  if (error) failed("load leave request");
+  if (!data) throw new Error("This leave was already reviewed. Ask the Founder to change it.");
+  const removed = await db().rpc("workspace_delete_leave", { p_id: id });
+  if (removed.error) failed("cancel leave request");
 }
 
 export async function deleteLeave(ctx: PinContext, id: string) {
