@@ -66,11 +66,20 @@ describe("Founder attendance", () => {
       expect(api.review.mock.calls[0]![0].data).toEqual({ id: "v", decision: "approved" }));
   });
 
-  it("shows the team calendar, then one member's, and opens a day to manage", async () => {
-    const report = within(screen.getByRole("region", { name: "Monthly report" }));
-    expect(await report.findByRole("button", { name: /: 1 present, 1 leave$/ })).toBeInTheDocument();
-    fireEvent.click(report.getByRole("button", { name: /^Karan/ }));
-    fireEvent.click(report.getByRole("button", { name: /: Leave$/ }));
+  it("opens the chosen day for every member below the calendar", async () => {
+    fireEvent.click(await screen.findByRole("button", { name: /: 1 present, 1 leave$/ }));
+    expect(await screen.findByRole("cell", { name: "Neha" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Working hours" })).toBeInTheDocument();
+  });
+
+  it("shows the monthly report in the same table, then one member's days to manage", async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Monthly report" }));
+    expect(screen.queryByRole("columnheader", { name: "Clock in" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("table")).toHaveLength(1);
+    const karan = await row("Karan");
+    expect(karan.getByText("1 day")).toBeInTheDocument();
+    fireEvent.click(karan.getByRole("button", { name: "View days: Karan" }));
+    fireEvent.click(await screen.findByRole("button", { name: /: Leave$/ }));
     expect(await screen.findByRole("dialog", { name: "Karan" })).toBeInTheDocument();
   });
 });

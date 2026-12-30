@@ -701,49 +701,13 @@ a.workspace-metric:hover,
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.member-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr));
-  gap: 0.5rem;
-}
-.member-tiles button {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  min-width: 0;
-  padding: 0.75rem 0.9rem;
-  border: 1px solid var(--border);
-  border-radius: 0.6rem;
-  background: var(--card);
-  font-size: 0.75rem;
-  line-height: 1.4;
-  text-align: left;
-  color: var(--muted-foreground);
-}
-.member-tiles strong {
-  overflow: hidden;
-  font-size: 0.875rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--foreground);
-}
-.member-tiles .member-hours {
-  font-family: var(--font-display);
-  font-size: 1.15rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--foreground);
-}
-.member-tiles button:hover,
 .report-day:not(:disabled):hover {
   background: var(--muted);
 }
-.member-tiles button[aria-pressed="true"],
 .report-day[aria-pressed="true"] {
   border-color: var(--primary);
   background: var(--primary-soft);
 }
-.member-tiles button:focus-visible,
 .report-day:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
@@ -813,9 +777,6 @@ a.workspace-metric:hover,
   .report-day {
     min-height: 5rem;
     padding: 0.35rem 0;
-  }
-  .member-tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 767px) {

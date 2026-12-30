@@ -90,15 +90,22 @@ function useReport(founderId: string, month: string) {
   });
 }
 
-/** Daily table and monthly calendar share one date: picking a day in the calendar opens it in the table. */
+const monthName = (month: string) =>
+  new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(
+    new Date(`${month}-01T00:00:00Z`),
+  );
+
+/** One section: the month calendar, then every member for the chosen day or for the whole month. */
 export function FounderAttendance({ founderId, history = true }: { founderId: string; history?: boolean }) {
   const list = useServerFn(listFounderAttendanceSummary);
   const today = indiaAttendanceDate();
   const [date, setDate] = useState(today);
-  const [month, setMonth] = useState(today.slice(0, 7));
+  const [view, setView] = useState<"day" | "month">("day");
+  const [memberId, setMemberId] = useState("");
   const [managing, setManaging] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
-  const table = useRef<HTMLElement>(null);
+  const section = useRef<HTMLElement>(null);
+  const month = date.slice(0, 7);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30_000);
     return () => window.clearInterval(timer);
@@ -109,166 +116,146 @@ export function FounderAttendance({ founderId, history = true }: { founderId: st
     refetchInterval: 30_000,
     retry: false,
   });
-  const monthReport = useReport(founderId, date.slice(0, 7));
-  const totals = new Map((monthReport.data?.items ?? []).map((item) => [item.member_id, item]));
+  const report = useReport(founderId, month);
+  const people = report.data?.items ?? [];
+  const member = people.find((item) => item.member_id === memberId);
   const rows = query.data?.items ?? [];
-  const minutes = (row: Row) =>
-    row.clock_in_at && !row.reason
-      ? workedMinutes(row.clock_in_at, row.clock_out_at ?? (date === today ? now.toISOString() : null))
-      : 0;
-  const running = (row: Row) => Boolean(row.clock_in_at) && !row.clock_out_at && !row.reason && date === today;
-  const count = (test: (row: Row) => boolean) => String(rows.filter(test).length);
-  const summary = [
-    ["Present", count((row) => wasPresent(row.status as DayState))],
-    ["On leave", count((row) => row.status === "leave" && !row.reason)],
-    ["Absent", count((row) => row.status === "absent")],
-    ["No clock out", count((row) => row.reason !== null)],
-    ["Not recorded", count((row) => row.status === "unmarked")],
-    ["Team working hours", formatWorked(rows.reduce((sum, row) => sum + minutes(row), 0))],
-  ];
-  const chooseDate = (next: string) => {
-    setDate(next);
-    setMonth(next.slice(0, 7));
-  };
   const managed = rows.find((row) => row.member_id === managing);
+  const openMonth = (next: string) => setDate(next === today.slice(0, 7) ? today : `${next}-01`);
   return (
-    <>
-      <section ref={table} className="scroll-mt-20 space-y-4 workspace-panel" aria-label="Team attendance">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-semibold">Team attendance</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {date === today ? "Today, " : ""}
-              {longDate(date)}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {date !== today && (
-              <Button type="button" variant="outline" onClick={() => chooseDate(today)}>
-                Today
-              </Button>
-            )}
+    <section ref={section} className="scroll-mt-20 space-y-5 workspace-panel" aria-label="Team attendance">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-semibold">Team attendance</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {member ? member.name : "Whole team"}, {monthName(month)}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Show calendar for"
+            className="min-h-10 max-w-52 rounded-md border bg-background px-2 text-base sm:text-sm"
+            value={memberId}
+            onChange={(event) => setMemberId(event.target.value)}
+          >
+            <option value="">Whole team</option>
+            {people.map((item) => (
+              <option key={item.member_id} value={item.member_id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" aria-label="Previous month" onClick={() => openMonth(shiftMonth(month, -1))}>
+              <ChevronLeft />
+            </Button>
             <Input
-              aria-label="Attendance date"
-              type="date"
+              aria-label="Month"
+              type="month"
               className="w-auto"
-              max={today}
-              value={date}
-              onChange={(event) => chooseDate(event.target.value || today)}
+              max={today.slice(0, 7)}
+              value={month}
+              onChange={(event) => openMonth(event.target.value || today.slice(0, 7))}
             />
-            {history && (
-              <Button asChild variant="outline">
-                <Link to="/ops/$module" params={{ module: "attendance" }}>
-                  Open Attendance
-                </Link>
-              </Button>
-            )}
+            <Button
+              type="button"
+              variant="outline"
+              aria-label="Next month"
+              disabled={month >= today.slice(0, 7)}
+              onClick={() => openMonth(shiftMonth(month, 1))}
+            >
+              <ChevronRight />
+            </Button>
+          </div>
+          {history && (
+            <Button asChild variant="outline">
+              <Link to="/ops/$module" params={{ module: "attendance" }}>
+                Open Attendance
+              </Link>
+            </Button>
+          )}
+        </div>
+      </div>
+      {report.isPending && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading calendar…
+        </p>
+      )}
+      {report.isError && (
+        <div className="space-y-2">
+          <p role="alert" className="text-sm text-destructive">
+            The month could not be loaded.
+          </p>
+          <Button type="button" variant="outline" onClick={() => void report.refetch()}>
+            Try again
+          </Button>
+        </div>
+      )}
+      {report.data && (
+        <MonthCalendar
+          shown={member ? [member] : people}
+          single={Boolean(member)}
+          month={month}
+          date={date}
+          onDay={(day) => {
+            setDate(day);
+            setView("day");
+            if (member) setManaging(member.member_id);
+          }}
+        />
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-5">
+        <h3 className="text-lg font-semibold">
+          {view === "month" ? monthName(month) : `${date === today ? "Today, " : ""}${longDate(date)}`}
+        </h3>
+        <div className="flex flex-wrap items-center gap-2">
+          {view === "day" && date !== today && (
+            <Button type="button" variant="outline" onClick={() => setDate(today)}>
+              Today
+            </Button>
+          )}
+          <div role="group" aria-label="Table shows" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+            {(
+              [
+                ["day", "Selected day"],
+                ["month", "Monthly report"],
+              ] as const
+            ).map(([value, name]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={view === value}
+                onClick={() => setView(value)}
+                className={`min-h-10 rounded-md px-3 text-sm font-semibold ${view === value ? "bg-card text-primary shadow-sm" : "text-muted-foreground"}`}
+              >
+                {name}
+              </button>
+            ))}
           </div>
         </div>
-        {query.isPending && (
-          <p role="status" className="text-sm text-muted-foreground">
-            Loading attendance…
-          </p>
-        )}
-        {query.isError && (
-          <p role="alert" className="text-sm text-destructive">
-            Could not load attendance.
-          </p>
-        )}
-        {query.data && (
-          <>
-            <dl className="stat-row">
-              {summary.map(([name, value]) => (
-                <div key={name}>
-                  <dt>{name}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))}
-            </dl>
-            <div className="overflow-x-auto rounded-xl border">
-              <table className="task-table w-full border-collapse text-left text-sm">
-                <thead className="bg-muted/60 text-xs text-muted-foreground">
-                  <tr>
-                    {["Member", "Status", "Clock in", "Clock out", "Working hours", "This month", "Actions"].map(
-                      (name) => (
-                        <th key={name} className="px-3 py-3 font-semibold">
-                          {name}
-                        </th>
-                      ),
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {rows.map((row) => {
-                    const status = statusOf(row);
-                    const total = totals.get(row.member_id);
-                    return (
-                      <tr key={row.member_id}>
-                        <td className="px-3 py-3 font-semibold [overflow-wrap:anywhere]">{row.name}</td>
-                        <td data-label="Status" className="px-3 py-3">
-                          <span className="min-w-0">
-                            <span className={status.tone}>{status.name}</span>
-                            {status.note && (
-                              <span className="mt-1 block text-xs text-muted-foreground">{status.note}</span>
-                            )}
-                            {row.leave && (
-                              <span className="mt-1 block max-w-56 break-words text-xs text-muted-foreground">
-                                {leaveDates(row.leave)}, {row.leave.reason}
-                              </span>
-                            )}
-                          </span>
-                        </td>
-                        <td data-label="Clock in" className="whitespace-nowrap px-3 py-3">{time(row.clock_in_at)}</td>
-                        <td data-label="Clock out" className="whitespace-nowrap px-3 py-3">{time(row.clock_out_at)}</td>
-                        <td data-label="Working hours" className="whitespace-nowrap px-3 py-3 tabular-nums">
-                          <span className="font-semibold">
-                            {minutes(row) || running(row) ? formatWorked(minutes(row)) : "–"}
-                            {running(row) && (
-                              <span className="block text-xs font-normal text-muted-foreground">Still working</span>
-                            )}
-                          </span>
-                        </td>
-                        <td data-label="This month" className="px-3 py-3 tabular-nums">
-                          {total ? (
-                            <span>
-                              <span className="font-semibold">{formatWorked(total.minutes)}</span>
-                              <span className="block text-xs text-muted-foreground">
-                                {total.present} present, {total.absent} absent, {total.leave} leave
-                              </span>
-                            </span>
-                          ) : (
-                            "–"
-                          )}
-                        </td>
-                        <td className="px-3 py-3">
-                          <RowActions
-                            row={row}
-                            date={date}
-                            running={running(row)}
-                            onManage={() => setManaging(row.member_id)}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            {!rows.length && <p className="text-sm text-muted-foreground">No team members yet.</p>}
-          </>
-        )}
-      </section>
-      <MonthlyReport
-        founderId={founderId}
-        month={month}
-        date={date}
-        onMonth={setMonth}
-        onDay={(day, memberId) => {
-          setDate(day);
-          if (memberId) setManaging(memberId);
-          else table.current?.scrollIntoView({ block: "start" });
-        }}
-      />
+      </div>
+      {view === "day" && query.isPending && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading attendance…
+        </p>
+      )}
+      {view === "day" && query.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          Could not load attendance for this day.
+        </p>
+      )}
+      {view === "day" && query.data && (
+        <DayTable rows={rows} date={date} today={today} now={now} onManage={setManaging} />
+      )}
+      {view === "month" && report.data && (
+        <MonthTable
+          items={people}
+          onOpen={(id) => {
+            setMemberId(id);
+            section.current?.scrollIntoView({ block: "start" });
+          }}
+        />
+      )}
       <Dialog open={managing !== null} onOpenChange={(open) => !open && setManaging(null)}>
         <DialogContent className="max-h-[calc(100dvh_-_1rem)] overflow-y-auto">
           {managed ? (
@@ -288,6 +275,149 @@ export function FounderAttendance({ founderId, history = true }: { founderId: st
           )}
         </DialogContent>
       </Dialog>
+    </section>
+  );
+}
+
+const headings = (names: string[]) => (
+  <thead className="bg-muted/60 text-xs text-muted-foreground">
+    <tr>
+      {names.map((name) => (
+        <th key={name} className="px-3 py-3 font-semibold">
+          {name}
+        </th>
+      ))}
+    </tr>
+  </thead>
+);
+
+function DayTable({
+  rows,
+  date,
+  today,
+  now,
+  onManage,
+}: {
+  rows: Row[];
+  date: string;
+  today: string;
+  now: Date;
+  onManage: (memberId: string) => void;
+}) {
+  const running = (row: Row) => Boolean(row.clock_in_at) && !row.clock_out_at && !row.reason && date === today;
+  const minutes = (row: Row) =>
+    row.reason ? 0 : workedMinutes(row.clock_in_at, row.clock_out_at ?? (running(row) ? now.toISOString() : null));
+  const count = (test: (row: Row) => boolean) => String(rows.filter(test).length);
+  const summary = [
+    ["Present", count((row) => wasPresent(row.status as DayState))],
+    ["On leave", count((row) => row.status === "leave" && !row.reason)],
+    ["Absent", count((row) => row.status === "absent")],
+    ["No clock out", count((row) => row.reason !== null)],
+    ["Not recorded", count((row) => row.status === "unmarked")],
+    ["Team working hours", formatWorked(rows.reduce((sum, row) => sum + minutes(row), 0))],
+  ];
+  if (!rows.length) return <p className="text-sm text-muted-foreground">No team members yet.</p>;
+  return (
+    <>
+      <dl className="stat-row">
+        {summary.map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="overflow-x-auto rounded-xl border">
+        <table className="task-table w-full border-collapse text-left text-sm">
+          {headings(["Member", "Status", "Clock in", "Clock out", "Working hours", "Manage"])}
+          <tbody className="divide-y">
+            {rows.map((row) => {
+              const status = statusOf(row);
+              return (
+                <tr key={row.member_id}>
+                  <td className="px-3 py-3 font-semibold [overflow-wrap:anywhere]">{row.name}</td>
+                  <td data-label="Status" className="px-3 py-3">
+                    <span className="min-w-0">
+                      <span className={status.tone}>{status.name}</span>
+                      {status.note && (
+                        <span className="mt-1 block text-xs text-muted-foreground">{status.note}</span>
+                      )}
+                      {row.leave && (
+                        <span className="mt-1 block max-w-56 break-words text-xs text-muted-foreground">
+                          {leaveDates(row.leave)}, {row.leave.reason}
+                        </span>
+                      )}
+                    </span>
+                  </td>
+                  <td data-label="Clock in" className="whitespace-nowrap px-3 py-3">{time(row.clock_in_at)}</td>
+                  <td data-label="Clock out" className="whitespace-nowrap px-3 py-3">{time(row.clock_out_at)}</td>
+                  <td data-label="Working hours" className="whitespace-nowrap px-3 py-3 tabular-nums">
+                    <span className="font-semibold">
+                      {minutes(row) || running(row) ? formatWorked(minutes(row)) : "–"}
+                      {running(row) && (
+                        <span className="block text-xs font-normal text-muted-foreground">Still working</span>
+                      )}
+                    </span>
+                  </td>
+                  <td className="px-3 py-3">
+                    <RowActions row={row} date={date} running={running(row)} onManage={() => onManage(row.member_id)} />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+type Report = Awaited<ReturnType<typeof getAttendanceReport>>["items"];
+
+/** Same design as the day table, so the two read as one. */
+function MonthTable({ items, onOpen }: { items: Report; onOpen: (memberId: string) => void }) {
+  const pill = (value: number, tone: string) => (
+    <span className={`status-pill tabular-nums ${value ? tone : "is-quiet"}`}>
+      {value} {value === 1 ? "day" : "days"}
+    </span>
+  );
+  return (
+    <>
+      <div className="overflow-x-auto rounded-xl border">
+        <table className="task-table w-full border-collapse text-left text-sm">
+          {headings(["Member", "Present", "Absent", "Leave", "No clock out", "Working hours", "Manage"])}
+          <tbody className="divide-y">
+            {items.map((item) => (
+              <tr key={item.member_id}>
+                <td className="px-3 py-3 font-semibold [overflow-wrap:anywhere]">{item.name}</td>
+                <td data-label="Present" className="px-3 py-3">{pill(item.present, "is-good")}</td>
+                <td data-label="Absent" className="px-3 py-3">{pill(item.absent, "is-bad")}</td>
+                <td data-label="Leave" className="px-3 py-3">{pill(item.leave, "is-warn")}</td>
+                <td data-label="No clock out" className="px-3 py-3">{pill(item.noClockOut, "is-warn")}</td>
+                <td data-label="Working hours" className="whitespace-nowrap px-3 py-3 font-semibold tabular-nums">
+                  {formatWorked(item.minutes)}
+                </td>
+                <td className="px-3 py-3">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-10"
+                    aria-label={`View days: ${item.name}`}
+                    onClick={() => onOpen(item.member_id)}
+                  >
+                    View days
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
+        Present includes late and half days. Leave includes requests waiting for approval. Absent is a past working day
+        with nothing recorded, not counting Sundays. Days with no clock out add no hours.
+      </p>
     </>
   );
 }
@@ -556,120 +686,25 @@ const dayTones: Record<DayState, string> = {
   none: "",
 };
 
-function MonthlyReport({
-  founderId,
+function MonthCalendar({
+  shown,
+  single,
   month,
   date,
-  onMonth,
   onDay,
 }: {
-  founderId: string;
+  shown: Report;
+  single: boolean;
   month: string;
   date: string;
-  onMonth: (month: string) => void;
-  onDay: (date: string, memberId: string | null) => void;
+  onDay: (date: string) => void;
 }) {
   const today = indiaAttendanceDate();
-  const query = useReport(founderId, month);
-  const [memberId, setMemberId] = useState<string | null>(null);
-  const items = query.data?.items ?? [];
-  const member = items.find((item) => item.member_id === memberId);
-  const shown = member ? [member] : items;
-  const sum = (key: "present" | "absent" | "leave" | "noClockOut" | "minutes") =>
-    shown.reduce((total, item) => total + item[key], 0);
   const [year, number] = month.split("-").map(Number) as [number, number];
   const blanks = (new Date(Date.UTC(year, number - 1, 1)).getUTCDay() + 6) % 7;
-  const title = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(
-    new Date(`${month}-01T00:00:00Z`),
-  );
-  const dates = (items[0]?.days ?? []).map((day) => day.date);
+  const dates = (shown[0]?.days ?? []).map((day) => day.date);
   return (
-    <section className="space-y-5 workspace-panel" aria-label="Monthly report">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold">Monthly report</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {member ? member.name : "Whole team"}, {title}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button type="button" variant="outline" aria-label="Previous month" onClick={() => onMonth(shiftMonth(month, -1))}>
-            <ChevronLeft />
-          </Button>
-          <Input
-            aria-label="Report month"
-            type="month"
-            className="w-auto"
-            max={today.slice(0, 7)}
-            value={month}
-            onChange={(event) => onMonth(event.target.value || today.slice(0, 7))}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            aria-label="Next month"
-            disabled={month >= today.slice(0, 7)}
-            onClick={() => onMonth(shiftMonth(month, 1))}
-          >
-            <ChevronRight />
-          </Button>
-        </div>
-      </div>
-      {query.isPending && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Loading report…
-        </p>
-      )}
-      {query.isError && (
-        <div className="space-y-2">
-          <p role="alert" className="text-sm text-destructive">
-            The monthly report could not be loaded.
-          </p>
-          <Button type="button" variant="outline" onClick={() => void query.refetch()}>
-            Try again
-          </Button>
-        </div>
-      )}
-      {query.data && (
-        <>
-          <div role="group" aria-label="Choose a member" className="member-tiles">
-            <button type="button" aria-pressed={!member} onClick={() => setMemberId(null)}>
-              <strong>Whole team</strong>
-              <span className="member-hours">{formatWorked(items.reduce((total, item) => total + item.minutes, 0))}</span>
-              <span>{items.length} members</span>
-            </button>
-            {items.map((item) => (
-              <button
-                key={item.member_id}
-                type="button"
-                aria-pressed={item.member_id === memberId}
-                onClick={() => setMemberId(item.member_id)}
-              >
-                <strong>{item.name}</strong>
-                <span className="member-hours">{formatWorked(item.minutes)}</span>
-                <span>
-                  {item.present} present, {item.absent} absent, {item.leave} leave
-                  {item.noClockOut > 0 && `, ${item.noClockOut} no clock out`}
-                </span>
-              </button>
-            ))}
-          </div>
-          <dl className="stat-row">
-            {(
-              [
-                ["Present", sum("present")],
-                ["Absent", sum("absent")],
-                ["Leave", sum("leave")],
-                ["No clock out", sum("noClockOut")],
-                ["Working hours", formatWorked(sum("minutes"))],
-              ] as const
-            ).map(([name, value]) => (
-              <div key={name}>
-                <dt>{name}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
+    <div className="space-y-3">
           <div className="report-calendar">
             {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((name) => (
               <span key={name} className={name === "Sun" ? "report-weekday text-destructive" : "report-weekday"}>
@@ -683,7 +718,7 @@ function MonthlyReport({
               const states = shown.map((item) => item.days[index]!);
               const count = (test: (state: DayState) => boolean) => states.filter((entry) => test(entry.state)).length;
               const own = states[0]!;
-              const lines = member
+              const lines = single
                 ? own.state === "none"
                   ? []
                   : [
@@ -708,7 +743,7 @@ function MonthlyReport({
                   aria-current={day === today ? "date" : undefined}
                   aria-label={`${longDate(day)}: ${lines.map((line) => line.long).join(", ") || "nothing recorded"}`}
                   className={`report-day ${sunday ? "is-sunday" : ""}`}
-                  onClick={() => onDay(day, memberId)}
+                  onClick={() => onDay(day)}
                 >
                   <span className="report-number">{index + 1}</span>
                   {lines.map((line) => (
@@ -721,16 +756,10 @@ function MonthlyReport({
               );
             })}
           </div>
-          <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
-            {member
-              ? `Choose a day to change ${member.name}'s attendance.`
-              : "Choose a day to open it in Team attendance above, or choose a member to see their own calendar."}{" "}
-            <span className="sm:hidden">P is present, A absent, L leave, and ? no clock out. </span>
-            Present includes late and half days. Leave includes requests waiting for approval. Absent is a past
-            working day with nothing recorded, not counting Sundays. Days with no clock out add no hours.
-          </p>
-        </>
-      )}
-    </section>
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        {single ? "Choose a day to change this member's attendance." : "Choose a day to see and manage every member below."}{" "}
+        <span className="sm:hidden">P is present, A absent, L leave, and ? no clock out.</span>
+      </p>
+    </div>
   );
 }
