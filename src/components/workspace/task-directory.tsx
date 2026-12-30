@@ -138,7 +138,6 @@ function TaskCompletion({ item, role }: { item: Item; role: WorkspaceView["role"
       toast.success(nextStatus === "done" ? "Task completed" : "Task reopened");
       await Promise.all([
         cache.invalidateQueries({ queryKey: ["workspace-mvp", role, "tasks"] }),
-        cache.invalidateQueries({ queryKey: ["workspace-mvp", "team-work"] }),
         cache.invalidateQueries({ queryKey: ["daily-member-work"] }),
       ]);
     },

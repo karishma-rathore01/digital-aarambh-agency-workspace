@@ -99,7 +99,6 @@ export function ModuleOverview({
       { label: "Team members", value: count((i) => i.status === "member"), hint: "Member role" },
       { label: "Founders", value: count((i) => i.status === "founder"), hint: "Founder role" },
     ],
-    "team-work": [],
   };
   const icons = [moduleMeta[module].icon, Clock3, UsersRound];
   return (

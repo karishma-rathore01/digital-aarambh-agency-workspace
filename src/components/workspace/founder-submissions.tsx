@@ -146,7 +146,6 @@ export function FounderInbox() {
       if (filter === "pending" && query.data?.entries.length === 1 && page > 0) setPage(page - 1);
       await Promise.all([
         client.invalidateQueries({ queryKey: inboxKey }),
-        client.invalidateQueries({ queryKey: ["workspace-mvp", "team-work"] }),
       ]);
     },
   });

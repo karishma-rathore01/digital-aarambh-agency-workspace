@@ -6,7 +6,6 @@ import {
   UsersRound,
   Video,
   ClipboardCheck,
-  ChartNoAxesColumn,
 } from "lucide-react";
 import type { Module } from "@/lib/workspace-mvp";
 
@@ -45,10 +44,5 @@ export const moduleMeta = {
     label: "Attendance",
     description: "Daily attendance, leave and monthly working hours.",
     icon: ClipboardCheck,
-  },
-  "team-work": {
-    label: "Team analytics",
-    description: "See pending assignments and weekly completions by member.",
-    icon: ChartNoAxesColumn,
   },
 } satisfies Record<Module, { label: string; description: string; icon: typeof Building2 }>;

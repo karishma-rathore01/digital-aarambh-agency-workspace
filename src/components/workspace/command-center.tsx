@@ -255,9 +255,9 @@ export function CommandCenter() {
           <Link
             className="mt-auto pt-4 text-sm font-semibold text-primary"
             to="/ops/$module"
-            params={{ module: role === "founder" ? "team-work" : "tasks" }}
+            params={{ module: "tasks" }}
           >
-            {role === "founder" ? "Open team analytics" : "Open my tasks"}
+            {role === "founder" ? "Open tasks" : "Open my tasks"}
           </Link>
         </div>
       </div>

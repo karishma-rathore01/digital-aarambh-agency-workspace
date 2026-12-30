@@ -28,7 +28,6 @@ import {
   type CreateItem,
   type Module,
   type UpdateItem,
-  type TeamWork,
   type UrgentNotice,
   type WorkspaceView,
   type SalesActivityInput,
@@ -37,6 +36,7 @@ import {
   type DailySalesReport,
   type OfficeNetworkView,
   type DailyPlanInput,
+  type MemberDetailsInput,
   type AttendanceDayInput,
   statusHasTimes,
   type ClientCountKind,
@@ -217,9 +217,8 @@ export async function listItems(
   todayOnly = false,
   passive = false,
 ): Promise<WorkspaceView> {
-  const role = await roleFor(ctx, todayOnly ? "team-work" : module, todayOnly || passive);
+  const role = await roleFor(ctx, todayOnly ? "team" : module, todayOnly || passive);
   const view: WorkspaceView = { role, items: [], clients: [], people: [] };
-  if (module === "team-work") throw new Error("Open Team Work Dashboard from the workspace.");
   if (module === "clients") {
     let query = db()
       .from("clients")
@@ -613,13 +612,6 @@ export async function resolveUrgentNotice(ctx: PinContext, id: string) {
   if (error) failed("resolve urgent work");
 }
 
-export async function listTeamWork(ctx: PinContext, weeksAgo: number): Promise<TeamWork[]> {
-  await roleFor(ctx, "team-work", true);
-  const { data, error } = await db().rpc("workspace_weekly_team_work", { p_weeks_ago: weeksAgo });
-  if (error) failed("load team work");
-  return data as TeamWork[];
-}
-
 const indiaDay = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Kolkata",
   year: "numeric",
@@ -716,6 +708,100 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
   }).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
+type MemberDates = { joined_on: string | null; date_of_birth: string | null };
+/** `ready` is false until ops/workspace-member-details.sql has been run. */
+async function readMemberDates(id?: string) {
+  let query = db().from("workspace_member_details").select("member_id,joined_on,date_of_birth");
+  if (id) query = query.eq("member_id", id);
+  const { data, error } = await query;
+  if (error?.code === "PGRST205" || error?.code === "42P01")
+    return { ready: false, dates: new Map<string, MemberDates>() };
+  if (error) failed("load member dates");
+  return {
+    ready: true,
+    dates: new Map(data.map((row) => [row.member_id as string, row as unknown as MemberDates])),
+  };
+}
+
+/** Founder only: one person's details with attendance and task totals since they joined. */
+export async function memberDetails(ctx: PinContext, id: string) {
+  await roleFor(ctx, "team", true);
+  const today = indiaAttendanceDate();
+  const tasks = () => db().from("workspace_task_assignees")
+    .select("task_id,workspace_tasks!inner(status)", { count: "exact", head: true })
+    .eq("member_id", id);
+  const [saved, access, profile, work, attendance, leaves, first, done, pending] = await Promise.all([
+    readMemberDates(id),
+    db().from("user_roles").select("role").eq("user_id", id).maybeSingle(),
+    db().from("profiles").select("full_name,email,created_at").eq("id", id).maybeSingle(),
+    db().from("workspace_member_classifications").select("seniority,department")
+      .eq("member_id", id).maybeSingle(),
+    db().from("workspace_attendance")
+      .select("work_date,status,clock_in_at,clock_out_at", { count: "exact" })
+      .eq("member_id", id).order("work_date"),
+    db().from("workspace_leave_requests").select("start_date,end_date")
+      .eq("member_id", id).eq("status", "pending"),
+    db().from("workspace_attendance").select("work_date").order("work_date").limit(1),
+    tasks().eq("workspace_tasks.status", "done"),
+    tasks().neq("workspace_tasks.status", "done"),
+  ]);
+  if ([access, profile, work, attendance, leaves, first, done, pending].some((entry) => entry.error))
+    failed("load member details");
+  if (!access.data || !profile.data) throw new Error("This person no longer has workspace access.");
+  const records = attendance.data ?? [];
+  if ((attendance.count ?? 0) > records.length) failed("load the full attendance history");
+  const created = indiaAttendanceDate(new Date(profile.data.created_at));
+  const dates = saved.dates.get(id);
+  const joined = dates?.joined_on ?? created;
+  const began = (first.data?.[0]?.work_date as string | undefined) ?? today;
+  const from = joined > began ? joined : began;
+  const days = records.map((row) => ({
+    date: row.work_date as string, status: row.status as string,
+    clock_in_at: row.clock_in_at as string | null, clock_out_at: row.clock_out_at as string | null,
+  }));
+  const history = [];
+  const start = days[0] && days[0].date < from ? days[0].date : from;
+  for (let month = start.slice(0, 7); month <= today.slice(0, 7); month = nextMonth(month))
+    history.push(...monthDays({ month, today, from, days, leaves: leaves.data ?? [] }));
+  const member = access.data.role === "member";
+  return {
+    id,
+    name: (profile.data.full_name?.trim() || profile.data.email || "Team member") as string,
+    email: profile.data.email as string | null,
+    access: access.data.role as string,
+    ready: saved.ready,
+    joinedOn: joined,
+    /** False when the joining date is only the day the account was created. */
+    joinedSaved: Boolean(dates?.joined_on),
+    dateOfBirth: dates?.date_of_birth ?? null,
+    seniority: (work.data?.seniority as string | undefined) ?? null,
+    department: (work.data?.department as string | undefined) ?? null,
+    // The Founder has no attendance of their own.
+    attendance: member ? monthTotals(history) : null,
+    tasks: { completed: done.count ?? 0, pending: pending.count ?? 0 },
+  };
+}
+const nextMonth = (month: string) => {
+  const [year, number] = month.split("-").map(Number) as [number, number];
+  return new Date(Date.UTC(year, number, 1)).toISOString().slice(0, 7);
+};
+
+export async function saveMemberDetails(ctx: PinContext, input: MemberDetailsInput) {
+  await roleFor(ctx, "team");
+  const { data, error: lookupError } = await db().from("user_roles")
+    .select("user_id").eq("user_id", input.member_id).maybeSingle();
+  if (lookupError) failed("verify team member");
+  if (!data) throw new Error("This person no longer has workspace access.");
+  if (input.dates) {
+    const { error } = await db().from("workspace_member_details").upsert(
+      { member_id: input.member_id, ...input.dates, updated_at: new Date().toISOString() },
+      { onConflict: "member_id" },
+    );
+    if (error) failed("save member dates");
+  }
+  if (input.work) await saveClassification(ctx, { member_id: input.member_id, ...input.work });
+}
+
 /** Monthly totals: every member for the Founder, only their own for a member. */
 export async function attendanceReport(ctx: PinContext, month: string) {
   const role = await roleFor(ctx, "attendance", true);
@@ -733,8 +819,8 @@ export async function attendanceReport(ctx: PinContext, month: string) {
     leaves = leaves.eq("member_id", ctx.userId);
     roles = roles.eq("user_id", ctx.userId);
   }
-  const [people, days, waiting, first] = await Promise.all([
-    roles, attendance, leaves,
+  const [saved, people, days, waiting, first] = await Promise.all([
+    readMemberDates(), roles, attendance, leaves,
     db().from("workspace_attendance").select("work_date").order("work_date").limit(1),
   ]);
   if (people.error || days.error || waiting.error || first.error) failed("load attendance report");
@@ -751,7 +837,8 @@ export async function attendanceReport(ctx: PinContext, month: string) {
     month,
     items: ids.map((memberId) => {
       const person = profile.get(memberId);
-      const joined = person?.created_at ? indiaAttendanceDate(new Date(person.created_at)) : began;
+      const joined = saved.dates.get(memberId)?.joined_on
+        ?? (person?.created_at ? indiaAttendanceDate(new Date(person.created_at)) : began);
       const calendar = monthDays({
           month, today,
           from: joined > began ? joined : began,
@@ -1048,7 +1135,7 @@ export async function createPrivateSubmission(ctx: PinContext, input: Submission
 }
 
 export async function listPrivateSubmissions(ctx: PinContext, input: InboxInput) {
-  await roleFor(ctx, "team-work", true);
+  await roleFor(ctx, "team", true);
   const start = input.page * submissionPageSize;
   let query = db()
     .from("workspace_founder_submissions")

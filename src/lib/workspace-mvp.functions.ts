@@ -21,9 +21,10 @@ import {
   saveClientCountsSchema,
   attendanceDaySchema,
   attendanceMonthSchema,
+  memberDetailsSchema,
+  memberIdSchema,
   specificClientSchema,
   tagGraphicSchema,
-  weeklyWorkSchema,
   updateSchema,
   urgentCreateSchema,
   urgentPinSchema,
@@ -107,14 +108,6 @@ export const resolveWorkspaceUrgent = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const { resolveUrgentNotice } = await import("./workspace-mvp.server");
     await resolveUrgentNotice(context, data.id);
-  });
-
-export const listWorkspaceTeamWork = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator((value: unknown) => weeklyWorkSchema.parse(value))
-  .handler(async ({ context, data }) => {
-    const { listTeamWork } = await import("./workspace-mvp.server");
-    return listTeamWork(context, data.weeksAgo);
   });
 
 export const syncOfficeClock = createServerFn({ method: "POST" })
@@ -280,6 +273,22 @@ export const saveWorkspaceMemberClassification = createServerFn({ method: "POST"
   .handler(async ({ context, data }) => {
     const { saveClassification } = await import("./workspace-mvp.server");
     await saveClassification(context, data);
+  });
+
+export const getWorkspaceMemberDetails = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => memberIdSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { memberDetails } = await import("./workspace-mvp.server");
+    return memberDetails(context, data.id);
+  });
+
+export const saveWorkspaceMemberDetails = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: unknown) => memberDetailsSchema.parse(value))
+  .handler(async ({ context, data }) => {
+    const { saveMemberDetails } = await import("./workspace-mvp.server");
+    await saveMemberDetails(context, data);
   });
 
 export const getWorkspaceLeaveRequests = createServerFn({ method: "POST" })

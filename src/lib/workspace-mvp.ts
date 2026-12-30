@@ -8,7 +8,6 @@ export const modules = [
   "calendar",
   "shoots",
   "attendance",
-  "team-work",
 ] as const;
 export const moduleSchema = z.enum(modules);
 export type Module = z.infer<typeof moduleSchema>;
@@ -177,12 +176,6 @@ export const urgentResolveSchema = z.object({ id });
 export const urgentPinSchema = z.object({ id, pinned: z.boolean() });
 export type Assignment = z.infer<typeof assignmentSchema>;
 export type UrgentNotice = { id: string; title: string; due_on: string | null; is_pinned: boolean };
-export type TeamWork = {
-  member_id: string;
-  member_name: string;
-  pending_work: Array<{ id: string; title: string; status: string; date: string | null }>;
-  completed_by_day: Array<{ date: string; count: number }>;
-};
 export type CreateItem = z.infer<typeof createSchema>;
 export type UpdateItem = z.infer<typeof updateSchema>;
 
@@ -209,7 +202,7 @@ export type WorkspaceView = {
   clients: Choice[];
   people: Choice[];
 };
-export const isShared = (module: Module) => module !== "team" && module !== "team-work";
+export const isShared = (module: Module) => module !== "team";
 export const memberCanCreate = (module: Module) => isShared(module) && module !== "attendance";
 export const isSchedule = (module: Module): module is "shoots" => module === "shoots";
 export function monthBounds(month: string) {
@@ -257,7 +250,6 @@ export const saveClientCountsSchema = z.object({
 export type ClientCountsInput = z.infer<typeof saveClientCountsSchema>;
 export const tagGraphicSchema = z.object({ id, is_graphic: z.boolean() });
 export const officeClockSchema = z.object({ action: z.enum(["in", "out"]), proof: z.string().max(4096).nullable() });
-export const weeklyWorkSchema = z.object({ weeksAgo: z.number().int().min(0).max(12) });
 
 export const officeNetworkSetupSchema = z.object({ enroll: z.boolean(), proof: z.string().max(4096).nullable() });
 export type OfficeAddressSource = "wifi" | "manual" | "restored" | "imported";
@@ -394,6 +386,20 @@ export const leaveRequestSchema = z.object({
 }, "Leave requests must cover 1–31 days in order.");
 export const leaveReviewSchema = z.object({ id, decision: z.enum(["approved", "rejected"]) });
 export const leaveDeleteSchema = z.object({ id });
+const pastDate = z.string().date().refine((value) => value <= indiaAttendanceDate(), "Choose a date that has already passed.");
+export const memberIdSchema = z.object({ id });
+export const memberDetailsSchema = z
+  .object({
+    member_id: id,
+    /** Left out until ops/workspace-member-details.sql has been run. */
+    dates: z.object({ joined_on: pastDate.nullable(), date_of_birth: pastDate.nullable() }).optional(),
+    work: memberClassificationSchema.omit({ member_id: true }).optional(),
+  })
+  .refine(
+    ({ dates }) => !dates?.joined_on || !dates.date_of_birth || dates.date_of_birth < dates.joined_on,
+    "Date of birth must be before the joining date.",
+  );
+export type MemberDetailsInput = z.infer<typeof memberDetailsSchema>;
 export type DailyPlanInput = z.infer<typeof dailyPlanSchema>;
 export type MemberClassificationInput = z.infer<typeof memberClassificationSchema>;
 export type LeaveRequestInput = z.infer<typeof leaveRequestSchema>;

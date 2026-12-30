@@ -88,7 +88,7 @@ export function AppSidebar({ onOpenAccount }: { onOpenAccount: () => void }) {
 
         {[
           { title: "Client operations", items: ["clients", "pipeline", "calendar", "shoots"] },
-          { title: "Team & delivery", items: ["tasks", "attendance", "team-work", "team"] },
+          { title: "Team & delivery", items: ["tasks", "attendance", "team"] },
         ].map((group) => (
           <SidebarGroup key={group.title}>
             <SidebarGroupLabel className="text-xs font-medium text-sidebar-muted">

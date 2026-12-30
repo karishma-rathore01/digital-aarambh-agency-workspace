@@ -4,7 +4,7 @@ import { FounderInbox, SubmitToFounder } from "@/components/workspace/founder-su
 import { FounderAttendance } from "@/components/workspace/founder-attendance";
 import { OfficeAttendance } from "@/components/workspace/office-attendance";
 import { OfficeNetwork } from "@/components/workspace/office-network";
-import { TeamWorkDashboard, UrgentWork } from "@/components/workspace/team-operations-dashboard";
+import { UrgentWork } from "@/components/workspace/team-operations-dashboard";
 import { moduleMeta } from "@/components/workspace/module-meta";
 import {
   LeaveApplications,
@@ -151,7 +151,6 @@ function Index() {
             </div>
           )}
           {role !== null && <DepartmentSalesReport founder={founder} />}
-          {founder && <TeamWorkDashboard />}
         </TabsContent>
       </Tabs>
     </div>

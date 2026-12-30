@@ -15,14 +15,14 @@ import {
 } from "@/lib/workspace-mvp.functions";
 import { indiaAttendanceDate, dailyPlanSchema, leaveRequestSchema, memberClassificationSchema } from "@/lib/workspace-mvp";
 
-const seniorities = [
+export const seniorities = [
   ["lead_member", "Lead Member"], ["team_member", "Team Member"], ["intern", "Intern"],
 ] as const;
-const departments = [
+export const departments = [
   ["video_editor", "Video Editor"], ["web_it_developer", "Web/IT Developer"],
   ["sales_marketing", "Sales & Marketing"], ["graphic_designer", "Graphic Designer"],
 ] as const;
-const nameFor = (value: string | undefined, list: readonly (readonly [string,string])[]) =>
+export const nameFor = (value: string | undefined, list: readonly (readonly [string,string])[]) =>
   list.find(([key])=>key===value)?.[1] ?? "Not specified";
 
 export function useMemberWork(enabled: boolean) {

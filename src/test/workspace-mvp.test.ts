@@ -39,7 +39,7 @@ import {
   reviewPrivateSubmission,
   createItem,
   listItems,
-  listTeamWork,
+  memberDetails,
   officeClock,
   officeNetworkSetup,
   saveClientNotes,
@@ -445,7 +445,7 @@ describe("team operations permissions", () => {
     await expect(
       assignItem(ctx("member"), { module: "pipeline", id: "lead", assignee_id: "someone-else" }),
     ).rejects.toThrow("don't have access");
-    await expect(listTeamWork(ctx("member"), 0)).rejects.toThrow("don't have access");
+    await expect(memberDetails(ctx("member"), "someone")).rejects.toThrow("don't have access");
     expect(api.from).not.toHaveBeenCalled();
   });
 
@@ -497,7 +497,7 @@ describe("team operations permissions", () => {
 
   it("background dashboard refresh does not extend the Founder's PIN session", async () => {
     api.pinStatus.mockResolvedValue({ role: "founder", verified: false });
-    await expect(listTeamWork(ctx("founder"), 0)).rejects.toThrow("PIN verification required");
+    await expect(memberDetails(ctx("founder"), "someone")).rejects.toThrow("PIN verification required");
     expect(api.pinStatus).toHaveBeenCalled();
     expect(api.pin).not.toHaveBeenCalled();
     expect(api.from).not.toHaveBeenCalled();

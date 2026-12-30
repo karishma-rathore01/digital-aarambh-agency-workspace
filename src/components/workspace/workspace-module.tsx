@@ -45,6 +45,7 @@ import { moduleMeta } from "./module-meta";
 import { useWorkspaceRole } from "./workspace-role";
 import { ClientDetails } from "./client-details";
 import { FounderAttendance } from "./founder-attendance";
+import { MemberDetails } from "./member-details";
 import { OfficeAttendance } from "./office-attendance";
 import { OfficeNetwork } from "./office-network";
 import { DeleteRecordButton } from "./delete-record-button";
@@ -63,7 +64,6 @@ const actions = {
   calendar: "Plan content",
   shoots: "Schedule shoot",
   attendance: "Record attendance",
-  "team-work": "",
 };
 const choices = {
   clients: clientStatuses,
@@ -73,7 +73,6 @@ const choices = {
   team: [],
   shoots: scheduleStatuses,
   attendance: [],
-  "team-work": [],
 } as const;
 const labels: Record<string, string> = {
   todo: "To do",
@@ -137,7 +136,6 @@ export function WorkspaceModule({ module }: { module: Module }) {
   const refresh = async () => {
     // Never refetch unrelated modules after a small edit. Keep dependent views fresh.
     const keys: unknown[][] = [["workspace-mvp", role, module]];
-    if (module === "tasks") keys.push(["workspace-mvp", "team-work"]);
     if (module === "attendance") keys.push(["workspace-mvp", "founder", "attendance-today"]);
     if (module === "calendar" || module === "shoots" || module === "clients")
       keys.push(["workspace-mvp", "client-details"]);
@@ -232,7 +230,13 @@ export function WorkspaceModule({ module }: { module: Module }) {
         <div className="flex min-w-0 items-center justify-between gap-2">
           {module !== "calendar" && <span className="workspace-icon shrink-0"><meta.icon className="size-4"/></span>}
           <h3 className="min-w-0 flex-1 break-words font-semibold">
-            {module === "attendance" ? assignee || "My attendance" : item.title}
+            {module === "team" ? (
+              <MemberDetails id={item.id} name={item.title} />
+            ) : module === "attendance" ? (
+              assignee || "My attendance"
+            ) : (
+              item.title
+            )}
           </h3>
         </div>
         <p className="mt-1 break-words text-xs text-muted-foreground">
@@ -304,7 +308,7 @@ export function WorkspaceModule({ module }: { module: Module }) {
             </select>
           </div>
         )}
-        {(isFounder || module === "calendar") && module !== "attendance" && module !== "team-work" && (
+        {(isFounder || module === "calendar") && module !== "attendance" && (
           <div className="mt-3">
             <DeleteRecordButton module={module} id={item.id} name={item.title} />
           </div>
