@@ -387,6 +387,9 @@ export const leaveRequestSchema = z.object({
 export const leaveReviewSchema = z.object({ id, decision: z.enum(["approved", "rejected"]) });
 export const leaveDeleteSchema = z.object({ id });
 const pastDate = z.string().date().refine((value) => value <= indiaAttendanceDate(), "Choose a date that has already passed.");
+/** A joining date may be in the future; the limit only catches mistyped years. */
+export const lastJoiningDate = "2099-12-31";
+const joiningDate = z.string().date().refine((value) => value <= lastJoiningDate, "Check the year of the joining date.");
 export const attendanceNoteLimit = 300;
 export const attendanceNoteSchema = z.object({ note: z.string().trim().max(attendanceNoteLimit) });
 export const memberIdSchema = z.object({ id });
@@ -394,7 +397,7 @@ export const memberDetailsSchema = z
   .object({
     member_id: id,
     /** Left out until ops/workspace-member-details.sql has been run. */
-    dates: z.object({ joined_on: pastDate.nullable(), date_of_birth: pastDate.nullable() }).optional(),
+    dates: z.object({ joined_on: joiningDate.nullable(), date_of_birth: pastDate.nullable() }).optional(),
     work: memberClassificationSchema.omit({ member_id: true }).optional(),
   })
   .refine(

@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatWorked } from "@/lib/attendance-report";
 import { getWorkspaceMemberDetails, saveWorkspaceMemberDetails } from "@/lib/workspace-mvp.functions";
-import { indiaAttendanceDate, memberDetailsSchema } from "@/lib/workspace-mvp";
+import { indiaAttendanceDate, lastJoiningDate, memberDetailsSchema } from "@/lib/workspace-mvp";
 import { departments, nameFor, seniorities } from "./daily-work-and-leave";
 
 type Details = Awaited<ReturnType<typeof getWorkspaceMemberDetails>>;
@@ -96,6 +96,9 @@ export function MemberDetails({
               <dt>Joining date</dt>
               <dd>
                 {shown(data.joinedOn)}
+                {data.joinedOn > indiaAttendanceDate() && (
+                  <span className="block text-xs font-normal text-muted-foreground">Not joined yet</span>
+                )}
                 {!data.joinedSaved && (
                   <span className="block text-xs font-normal text-muted-foreground">
                     Account creation date. Edit to set the real one.
@@ -192,10 +195,11 @@ function EditDetails({ data, onDone }: { data: Details; onDone: () => void }) {
           </div>
           <div className="min-w-0 space-y-1.5">
             <Label htmlFor="member-joined">Joining date</Label>
-            <Input id="member-joined" name="joined" type="date" max={today} defaultValue={data.joinedSaved ? data.joinedOn : ""} />
+            <Input id="member-joined" name="joined" type="date" max={lastJoiningDate} defaultValue={data.joinedSaved ? data.joinedOn : ""} />
           </div>
           <p className="text-xs text-muted-foreground sm:col-span-2">
-            Attendance and working hours start on the joining date. If it is empty, the account creation date is used.
+            The joining date can be in the future. Attendance and working hours start on that day, and anything recorded
+            before it is kept but not counted. If it is empty, the account creation date is used.
           </p>
         </div>
       ) : (

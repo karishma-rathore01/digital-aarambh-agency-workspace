@@ -176,13 +176,24 @@ describe("member details", () => {
     expect(upserts[0]![1]).toMatchObject({ member_id: "priya", joined_on: "2026-11-20", date_of_birth: null });
   });
 
-  it("rejects future dates and a birth date after joining", () => {
+  it("allows a future joining date, but not a future birth date or a mistyped year", () => {
     const check = (joined_on: string | null, date_of_birth: string | null) =>
       memberDetailsSchema.safeParse({
         member_id: "9b922878-f8bf-4d82-80c9-dc40d2038bde", dates: { joined_on, date_of_birth },
       }).success;
-    expect([check("2026-12-11", null), check("2020-01-01", "2021-01-01"), check("2026-01-01", "2001-01-01"), check(null, null)])
-      .toEqual([false, false, true, true]);
+    expect([check("2027-01-04", null), check("2026-01-01", "2001-01-01"), check(null, null)]).toEqual([true, true, true]);
+    expect([check("2028-01-01", "2027-01-01"), check("2020-01-01", "2021-01-01"), check("2207-01-04", null)])
+      .toEqual([false, false, false]);
+  });
+
+  it("shows someone joining next year as not joined yet, never absent", async () => {
+    tables["workspace_member_details"] = [{ member_id: "priya", joined_on: "2027-01-04", date_of_birth: null }];
+    expect((await founderAttendanceSummary(ctx("founder"), "2026-12-09")).items[0])
+      .toMatchObject({ name: "Priya", status: "not_joined", joinedOn: "2027-01-04" });
+    expect((await attendanceReport(ctx("founder"), "2026-12")).items[0]).toMatchObject({ present: 0, absent: 0, minutes: 0 });
+    expect(await memberDetails(ctx("founder"), "priya")).toMatchObject({
+      joinedOn: "2027-01-04", joinedSaved: true, attendance: { present: 0, absent: 0 }, recordsBeforeJoining: 2,
+    });
   });
 
   it("lets everyone read the attendance note, but only the Founder change it", async () => {
