@@ -24,12 +24,18 @@ const ctx = (role: "founder" | "member") =>
 type Row = Record<string, unknown>;
 let tables: Record<string, Row[]>;
 let detailsMissing: boolean;
+let failing: string | null;
+const realColumns: Record<string, string[]> = {
+  clients: ["id", "business_name", "category", "location", "status", "created_at", "assignee_id"],
+  workspace_task_assignees: ["task_id", "member_id", "workspace_tasks!inner(status)"],
+};
 let upserts: [string, Row][];
 beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers({ now: new Date("2026-12-10T06:00:00Z") });
   api.status.mockResolvedValue({ role: "founder", verified: true });
   detailsMissing = false;
+  failing = null;
   upserts = [];
   const worked = (date: string) => ({
     member_id: "priya", work_date: date, status: "present",
@@ -55,10 +61,17 @@ beforeEach(() => {
   };
   api.from.mockImplementation((table: string) => {
     let rows = [...(tables[table] ?? [])];
-    const error = table === "workspace_member_details" && detailsMissing ? { code: "PGRST205" } : null;
+    let error = table === "workspace_member_details" && detailsMissing ? { code: "PGRST205" }
+      : failing === table ? { code: "57014" } : null;
     const keep = (test: (row: Row) => boolean) => ((rows = rows.filter(test)), q);
     const q = {
-      select: () => q,
+      select: (columns = "*") => {
+        // Like the real database: asking for a column that does not exist is an error.
+        const known = realColumns[table];
+        if (known && columns !== "*" && columns.split(",").some((column) => !known.includes(column)))
+          error = { code: "42703" };
+        return q;
+      },
       order: (key: string) => (rows.sort((a, b) => String(a[key]).localeCompare(String(b[key]))), q),
       limit: (n: number) => ((rows = rows.slice(0, n)), q),
       lte: (k: string, v: string) => keep((r) => String(r[k]) <= v),
@@ -120,7 +133,7 @@ describe("member details", () => {
   it("lists the tasks added on that India day for each person assigned", async () => {
     const added = (id: string, created_at: string) =>
       ({ id, title: id, status: "todo", client_id: "c", due_on: null, created_at });
-    tables["clients"] = [{ id: "c", name: "Lotus Resort" }];
+    tables["clients"] = [{ id: "c", business_name: "Lotus Resort" }];
     tables["workspace_tasks"] = [
       added("night before", "2026-12-07T18:29:00.000Z"),
       added("just after midnight", "2026-12-07T18:31:00.000Z"),
@@ -132,9 +145,15 @@ describe("member details", () => {
       task_id: task["id"], member_id: task["id"] === "for someone else" ? "arjun" : "priya",
     }));
     const { items } = await founderAttendanceSummary(ctx("founder"), "2026-12-08");
-    const work = items.find((item) => item.name === "Priya")!.work;
+    const work = items.find((item) => item.name === "Priya")!.work!;
     expect(work.map((item) => item.title)).toEqual(["just after midnight", "late evening"]);
     expect(work[0]).toMatchObject({ client: "Lotus Resort", details: null });
+  });
+
+  it("still shows attendance when the tasks cannot be loaded", async () => {
+    failing = "workspace_tasks";
+    const { items } = await founderAttendanceSummary(ctx("founder"), "2026-12-01");
+    expect(items[0]).toMatchObject({ name: "Priya", status: "present", work: null });
   });
 
   it("still opens before the SQL is run, and shows no attendance for the Founder", async () => {

@@ -365,8 +365,9 @@ function DayTable({
           <tbody className="divide-y">
             {rows.map((row) => {
               const status = statusOf(row);
-              const done = row.work.filter((task) => task.status === "done").length;
-              const shown = open === row.member_id && row.work.length > 0;
+              const work = row.work ?? [];
+              const done = work.filter((task) => task.status === "done").length;
+              const shown = open === row.member_id && work.length > 0;
               return (
                 <Fragment key={row.member_id}>
                 <tr>
@@ -395,25 +396,25 @@ function DayTable({
                     </span>
                   </td>
                   <td data-label="Work" className="whitespace-nowrap px-3 py-3">
-                    {row.work.length ? (
+                    {work.length ? (
                       <button
                         type="button"
                         className="work-toggle"
                         aria-expanded={shown}
                         aria-controls={shown ? `work-${row.member_id}` : undefined}
-                        aria-label={`${row.work.length} ${row.work.length === 1 ? "task" : "tasks"} by ${row.name}, ${done} completed`}
+                        aria-label={`${work.length} ${work.length === 1 ? "task" : "tasks"} by ${row.name}, ${done} completed`}
                         onClick={() => setOpen(shown ? null : row.member_id)}
                       >
                         <span>
                           <span className="block font-semibold">
-                            {row.work.length} {row.work.length === 1 ? "task" : "tasks"}
+                            {work.length} {work.length === 1 ? "task" : "tasks"}
                           </span>
                           <span className="block text-xs text-muted-foreground">{done} completed</span>
                         </span>
                         <ChevronDown aria-hidden="true" className={`size-4 ${shown ? "rotate-180" : ""}`} />
                       </button>
                     ) : (
-                      <span className="text-muted-foreground">No tasks</span>
+                      <span className="text-muted-foreground">{row.work ? "No tasks" : "Could not load"}</span>
                     )}
                   </td>
                   <td className="px-3 py-3">
@@ -429,7 +430,7 @@ function DayTable({
                 {shown && (
                   <tr className="border-t-0!">
                     <td colSpan={7} className="px-3 py-3">
-                      <DayWork id={`work-${row.member_id}`} name={row.name} work={row.work} />
+                      <DayWork id={`work-${row.member_id}`} name={row.name} work={work} />
                     </td>
                   </tr>
                 )}

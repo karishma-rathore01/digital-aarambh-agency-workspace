@@ -1,6 +1,8 @@
 import type { listFounderAttendanceSummary } from "@/lib/workspace-mvp.functions";
 
-type Work = Awaited<ReturnType<typeof listFounderAttendanceSummary>>["items"][number]["work"];
+type Work = NonNullable<
+  Awaited<ReturnType<typeof listFounderAttendanceSummary>>["items"][number]["work"]
+>;
 
 const clock = new Intl.DateTimeFormat("en-IN", {
   hour: "numeric",

@@ -672,10 +672,10 @@ async function tasksAddedOn(date: string) {
   const clientIds = [...new Set(data.flatMap((row) => row.client_id ? [row.client_id as string] : []))];
   const [people, clients] = await Promise.all([
     assignmentMap("workspace_task_assignees", "task_id", data.map((row) => row.id as string)),
-    clientIds.length ? db().from("clients").select("id,name").in("id", clientIds) : null,
+    clientIds.length ? db().from("clients").select("id,business_name").in("id", clientIds) : null,
   ]);
   if (clients?.error) failed("load the day's clients");
-  const names = new Map((clients?.data ?? []).map((row) => [row.id as string, row.name as string]));
+  const names = new Map((clients?.data ?? []).map((row) => [row.id as string, row.business_name as string]));
   for (const row of data) {
     const task: DayTask = {
       id: row.id, title: row.title, status: row.status, client: names.get(row.client_id) ?? null,
@@ -695,7 +695,8 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
   if (date > today) throw new Error("Select today or an earlier date.");
   const [saved, work, first, roles, attendance, leaves] = await Promise.all([
     readMemberDates(),
-    tasksAddedOn(date),
+    // Attendance must still open if the tasks cannot be read; failed() has already logged why.
+    tasksAddedOn(date).catch(() => null),
     db().from("workspace_attendance").select("work_date").order("work_date").limit(1),
     db().from("user_roles").select("user_id").in("role", ["member"]),
     db().from("workspace_attendance")
@@ -750,7 +751,8 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
       } : null,
       clock_in_at: record?.clock_in_at ?? null,
       clock_out_at: record?.clock_out_at ?? null,
-      work: work.get(memberId) ?? [],
+      /** Null when the tasks could not be loaded. */
+      work: work && (work.get(memberId) ?? []),
     };
   }).sort((a, b) => a.name.localeCompare(b.name)) };
 }
