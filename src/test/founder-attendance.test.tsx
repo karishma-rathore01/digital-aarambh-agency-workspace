@@ -21,7 +21,8 @@ import { choose, openEdit } from "./choose";
 import { monthDays, monthTotals } from "@/lib/attendance-report";
 
 const today = indiaAttendanceDate();
-const base = { joinedOn: "2026-01-01", id: null, recorded: null, reason: null, leave: null, clock_in_at: null, clock_out_at: null, status: "unmarked" };
+const base = { joinedOn: "2026-01-01", id: null, recorded: null, reason: null, leave: null, clock_in_at: null, clock_out_at: null, status: "unmarked", work: [] as unknown[] };
+const task = { id: "t1", title: "Edit resort reel", status: "done", client: "Lotus Resort", details: "Use drone shots", due_on: today, added_at: `${today}T10:00:00+05:30`, completed_at: null };
 const clockIn = new Date(Date.now() - 60 * 60_000).toISOString();
 const person = (member_id: string, name: string) => {
   const days = monthDays({
@@ -42,7 +43,8 @@ beforeEach(() => {
   api.list.mockResolvedValue({
     date: today,
     items: [
-      { ...base, member_id: "p", name: "Priya", id: "1", recorded: "present", status: "present", clock_in_at: clockIn },
+      { ...base, member_id: "p", name: "Priya", id: "1", recorded: "present", status: "present", clock_in_at: clockIn,
+        work: [task, { ...task, id: "t2", title: "Post story", status: "todo", client: null, details: null }] },
       { ...base, member_id: "n", name: "Neha" },
       { ...base, member_id: "k", name: "Karan", status: "leave",
         leave: { id: "v", start_date: today, end_date: today, reason: "Sick leave", status: "pending" } },
@@ -69,6 +71,20 @@ describe("Founder attendance", () => {
     await choose("Karan", "Approve leave");
     await vi.waitFor(() =>
       expect(api.review.mock.calls[0]![0].data).toEqual({ id: "v", decision: "approved" }));
+  });
+
+  it("counts each member's tasks for the day and opens their details", async () => {
+    const button = await screen.findByRole("button", { name: "2 tasks by Priya, 1 completed" });
+    expect((await row("Neha")).getByText("No tasks")).toBeInTheDocument();
+    expect(screen.queryByText("Edit resort reel")).not.toBeInTheDocument();
+    fireEvent.click(button);
+    const work = within(screen.getByRole("region", { name: "Work by Priya" }));
+    expect(work.getByText("Edit resort reel")).toBeInTheDocument();
+    expect(work.getByText("Use drone shots")).toBeInTheDocument();
+    expect(work.getByText(/Lotus Resort, Added 10:00/)).toBeInTheDocument();
+    expect(work.getByText("Pending")).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(screen.queryByRole("region", { name: "Work by Priya" })).not.toBeInTheDocument();
   });
 
   it("offers the same options for everyone, and disables the ones that cannot apply", async () => {

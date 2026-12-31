@@ -117,6 +117,26 @@ describe("member details", () => {
     expect(await priya("2026-11-20")).toMatchObject({ status: "unmarked" });
   });
 
+  it("lists the tasks added on that India day for each person assigned", async () => {
+    const added = (id: string, created_at: string) =>
+      ({ id, title: id, status: "todo", client_id: "c", due_on: null, created_at });
+    tables["clients"] = [{ id: "c", name: "Lotus Resort" }];
+    tables["workspace_tasks"] = [
+      added("night before", "2026-12-07T18:29:00.000Z"),
+      added("just after midnight", "2026-12-07T18:31:00.000Z"),
+      added("late evening", "2026-12-08T18:29:00.000Z"),
+      added("next day", "2026-12-08T18:31:00.000Z"),
+      added("for someone else", "2026-12-08T06:00:00.000Z"),
+    ];
+    tables["workspace_task_assignees"] = tables["workspace_tasks"]!.map((task) => ({
+      task_id: task["id"], member_id: task["id"] === "for someone else" ? "arjun" : "priya",
+    }));
+    const { items } = await founderAttendanceSummary(ctx("founder"), "2026-12-08");
+    const work = items.find((item) => item.name === "Priya")!.work;
+    expect(work.map((item) => item.title)).toEqual(["just after midnight", "late evening"]);
+    expect(work[0]).toMatchObject({ client: "Lotus Resort", details: null });
+  });
+
   it("still opens before the SQL is run, and shows no attendance for the Founder", async () => {
     detailsMissing = true;
     expect(await memberDetails(ctx("founder"), "boss")).toMatchObject({

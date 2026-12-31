@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   CalendarOff,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -40,6 +41,7 @@ import {
 } from "@/lib/workspace-mvp";
 import { formatWorked, wasPresent, workedMinutes, type DayState } from "@/lib/attendance-report";
 import { AttendanceNote } from "./attendance-note";
+import { DayWork } from "./day-work";
 import { RecordMenu } from "./record-menu";
 import { leaveDates } from "./take-leave";
 
@@ -269,7 +271,7 @@ export function FounderAttendance({ founderId, history = true }: { founderId: st
         </p>
       )}
       {view === "day" && query.data && (
-        <DayTable rows={rows} date={date} today={today} now={now} onManage={(id, status) => {
+        <DayTable key={date} rows={rows} date={date} today={today} now={now} onManage={(id, status) => {
             setPreset(status);
             setManaging(id);
           }}
@@ -333,6 +335,7 @@ function DayTable({
   now: Date;
   onManage: (memberId: string, status?: Status) => void;
 }) {
+  const [open, setOpen] = useState<string | null>(null);
   const running = (row: Row) => row.status !== "not_joined" && Boolean(row.clock_in_at) && !row.clock_out_at && !row.reason && date === today;
   const minutes = (row: Row) =>
     row.reason || row.status === "not_joined" ? 0 : workedMinutes(row.clock_in_at, row.clock_out_at ?? (running(row) ? now.toISOString() : null));
@@ -358,12 +361,15 @@ function DayTable({
       </dl>
       <div className="overflow-x-auto rounded-xl border">
         <table className="task-table w-full border-collapse text-left text-sm">
-          {headings(["Member", "Status", "Clock in", "Clock out", "Working hours", "Edit"])}
+          {headings(["Member", "Status", "Clock in", "Clock out", "Working hours", "Work", "Edit"])}
           <tbody className="divide-y">
             {rows.map((row) => {
               const status = statusOf(row);
+              const done = row.work.filter((task) => task.status === "done").length;
+              const shown = open === row.member_id && row.work.length > 0;
               return (
-                <tr key={row.member_id}>
+                <Fragment key={row.member_id}>
+                <tr>
                   <td className="px-3 py-3 font-semibold [overflow-wrap:anywhere]">{row.name}</td>
                   <td data-label="Status" className="px-3 py-3">
                     <span className="min-w-0">
@@ -388,6 +394,28 @@ function DayTable({
                       )}
                     </span>
                   </td>
+                  <td data-label="Work" className="whitespace-nowrap px-3 py-3">
+                    {row.work.length ? (
+                      <button
+                        type="button"
+                        className="work-toggle"
+                        aria-expanded={shown}
+                        aria-controls={shown ? `work-${row.member_id}` : undefined}
+                        aria-label={`${row.work.length} ${row.work.length === 1 ? "task" : "tasks"} by ${row.name}, ${done} completed`}
+                        onClick={() => setOpen(shown ? null : row.member_id)}
+                      >
+                        <span>
+                          <span className="block font-semibold">
+                            {row.work.length} {row.work.length === 1 ? "task" : "tasks"}
+                          </span>
+                          <span className="block text-xs text-muted-foreground">{done} completed</span>
+                        </span>
+                        <ChevronDown aria-hidden="true" className={`size-4 ${shown ? "rotate-180" : ""}`} />
+                      </button>
+                    ) : (
+                      <span className="text-muted-foreground">No tasks</span>
+                    )}
+                  </td>
                   <td className="px-3 py-3">
                     <RowActions
                       row={row}
@@ -398,6 +426,14 @@ function DayTable({
                     />
                   </td>
                 </tr>
+                {shown && (
+                  <tr className="border-t-0!">
+                    <td colSpan={7} className="px-3 py-3">
+                      <DayWork id={`work-${row.member_id}`} name={row.name} work={row.work} />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               );
             })}
           </tbody>

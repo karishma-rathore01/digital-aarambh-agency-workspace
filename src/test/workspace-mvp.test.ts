@@ -321,7 +321,7 @@ describe("workspace server authorization", () => {
   it("gives a clear setup error when task-details storage is absent", async () => {
     const q={update:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),select:vi.fn().mockReturnThis(),maybeSingle:vi.fn().mockResolvedValue({data:null,error:{code:"PGRST204"}})};
     api.from.mockReturnValue(q);
-    await expect(saveTaskDetails(ctx("founder"),"task-1","Instructions")).rejects.toThrow("Task details storage is not enabled");
+    await expect(saveTaskDetails(ctx("founder"),"task-1","Instructions")).rejects.toThrow("Task details are not set up yet");
   });
 
   it("blocks task updates by members who are not assigned", async () => {

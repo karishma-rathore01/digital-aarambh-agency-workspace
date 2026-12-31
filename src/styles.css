@@ -829,3 +829,13 @@ a.workspace-metric:hover,
   border-radius: 0.75rem;
   background: var(--primary-soft);
 }
+.work-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.5rem;
+  text-align: left;
+}
+.work-toggle:hover {
+  color: var(--primary);
+}

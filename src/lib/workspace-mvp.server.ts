@@ -461,7 +461,7 @@ export async function createItem(ctx: PinContext, input: CreateItem) {
           ...(input.details ? { details: input.details } : {}),
         }).select("id").single();
         if (error && input.details && (error.code === "PGRST204" || error.code === "42703"))
-          throw new Error("Task details storage is not enabled yet. Apply the additive Lovable setup in the upgrade guide.");
+          throw new Error("Task details are not set up yet. Run ops/workspace-task-details.sql in Supabase.");
         if (error || !task) failed("create task");
         if (people.length) await writeAssignees("workspace_task_assignees", "task_id", task.id, people);
       }
@@ -655,13 +655,47 @@ export async function officeNetworkSetup(
 
 // One roster row per member, including people with no attendance record for the date.
 // Does not alter the saved record, so Founder corrections automatically restore Present.
+type DayTask = {
+  id: string; title: string; status: string; client: string | null; details: string | null;
+  due_on: string | null; added_at: string; completed_at: string | null;
+};
+/** Tasks added on one India calendar day, for each person they are assigned to. */
+async function tasksAddedOn(date: string) {
+  const start = new Date(`${date}T00:00:00+05:30`);
+  const end = new Date(start.getTime() + 24 * 60 * 60_000);
+  // "*" because the optional details column may not exist yet.
+  const { data, error } = await db().from("workspace_tasks").select("*")
+    .gte("created_at", start.toISOString()).lt("created_at", end.toISOString()).order("created_at");
+  if (error) failed("load the day's tasks");
+  const byMember = new Map<string, DayTask[]>();
+  if (!data.length) return byMember;
+  const clientIds = [...new Set(data.flatMap((row) => row.client_id ? [row.client_id as string] : []))];
+  const [people, clients] = await Promise.all([
+    assignmentMap("workspace_task_assignees", "task_id", data.map((row) => row.id as string)),
+    clientIds.length ? db().from("clients").select("id,name").in("id", clientIds) : null,
+  ]);
+  if (clients?.error) failed("load the day's clients");
+  const names = new Map((clients?.data ?? []).map((row) => [row.id as string, row.name as string]));
+  for (const row of data) {
+    const task: DayTask = {
+      id: row.id, title: row.title, status: row.status, client: names.get(row.client_id) ?? null,
+      details: row.details || null, due_on: row.due_on ?? null,
+      added_at: row.created_at, completed_at: row.completed_at ?? null,
+    };
+    for (const memberId of people.get(row.id) ?? [])
+      byMember.set(memberId, [...(byMember.get(memberId) ?? []), task]);
+  }
+  return byMember;
+}
+
 export async function founderAttendanceSummary(ctx: PinContext, date: string) {
   await roleFor(ctx, "team", true);
   const now = new Date();
   const today = indiaAttendanceDate(now);
   if (date > today) throw new Error("Select today or an earlier date.");
-  const [saved, first, roles, attendance, leaves] = await Promise.all([
+  const [saved, work, first, roles, attendance, leaves] = await Promise.all([
     readMemberDates(),
+    tasksAddedOn(date),
     db().from("workspace_attendance").select("work_date").order("work_date").limit(1),
     db().from("user_roles").select("user_id").in("role", ["member"]),
     db().from("workspace_attendance")
@@ -716,6 +750,7 @@ export async function founderAttendanceSummary(ctx: PinContext, date: string) {
       } : null,
       clock_in_at: record?.clock_in_at ?? null,
       clock_out_at: record?.clock_out_at ?? null,
+      work: work.get(memberId) ?? [],
     };
   }).sort((a, b) => a.name.localeCompare(b.name)) };
 }
@@ -1223,7 +1258,7 @@ export async function reviewPrivateSubmission(ctx: PinContext, id: string) {
 export async function saveTaskDetails(ctx: PinContext, id: string, details: string) {
   await roleFor(ctx, "team");
   const { data, error } = await db().from("workspace_tasks").update({details}).eq("id", id).select("id").maybeSingle();
-  if (error?.code === "PGRST204" || error?.code === "42703") throw new Error("Task details storage is not enabled yet. Apply the additive Lovable setup in the upgrade guide.");
+  if (error?.code === "PGRST204" || error?.code === "42703") throw new Error("Task details are not set up yet. Run ops/workspace-task-details.sql in Supabase.");
   if (error) failed("save task details");
   if (!data) throw new Error("This task no longer exists.");
 }
